@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="theme-color" content="#0b111a">
   <title>Gagguino — Espresso Monitor</title>
-  <link rel="stylesheet" href="/css/style.css?v=compact-mobile-1">
-  <script defer src="/js/app.js?v=mqtt-settings-1"></script>
+  <link rel="stylesheet" href="/css/style.css?v=mqtt-card-2">
+  <script defer src="/js/app.js?v=mqtt-card-2"></script>
 </head>
 <body>
   <div class="shell">
@@ -133,19 +133,25 @@
               <button class="btn danger" type="button" id="rebootButton"><span data-i18n="s58">Перезапустити ESP32</span></button>
               <p id="systemActionStatus" class="muted" role="status" aria-live="polite"></p>
             </article>
-            <article class="card">
-              <h2>Home Assistant / MQTT</h2>
-              <p id="mqttStatus" class="muted" role="status">—</p>
+            <article class="card mqtt-card">
+              <div class="mqtt-heading">
+                <h2><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 10 9-7 9 7v10H3z"/><path d="M8 16h8M10 13l2-2 2 2"/><circle cx="12" cy="16" r="1"/></svg>Home Assistant / MQTT</h2>
+                <span id="mqttStatus" class="status-badge mqtt-state" role="status">—</span>
+              </div>
               <form id="mqttForm" autocomplete="off">
-                <p><label><input id="mqttEnabled" type="checkbox"> <span data-mqtt="enabled">Увімкнути MQTT</span></label></p>
-                <p><label for="mqttHost" data-mqtt="host">Адреса брокера</label><br><input id="mqttHost" maxlength="127" type="text"></p>
-                <p><label for="mqttPort" data-mqtt="port">Порт</label><br><input id="mqttPort" type="number" min="1" max="65535" required></p>
-                <p><label for="mqttUser" data-mqtt="user">Користувач</label><br><input id="mqttUser" maxlength="63"></p>
-                <p><label for="mqttPassword" data-mqtt="password">Пароль (порожній — не змінювати)</label><br><input id="mqttPassword" type="password" maxlength="127" autocomplete="new-password"></p>
-                <p><label for="mqttInterval" data-mqtt="interval">Інтервал, с</label><br><input id="mqttInterval" type="number" min="1" max="30" required></p>
-                <button class="btn secondary" id="mqttReload" type="button" data-mqtt="reload">Оновити</button>
-                <button class="btn" id="mqttSave" type="submit" disabled data-mqtt="save">Зберегти</button>
-                <p id="mqttResult" class="muted" role="status"></p>
+                <label class="mqtt-switch-row" for="mqttEnabled"><span data-mqtt="enabled">Увімкнути MQTT</span><input id="mqttEnabled" type="checkbox" role="switch" disabled></label>
+                <div class="mqtt-fields">
+                  <div><label for="mqttHost" data-mqtt="host">Адреса брокера</label><input id="mqttHost" maxlength="127" type="text" autocapitalize="none" spellcheck="false"></div>
+                  <div><label for="mqttPort" data-mqtt="port">Порт</label><input id="mqttPort" type="number" min="1" max="65535" required></div>
+                  <div><label for="mqttUser" data-mqtt="user">Користувач</label><input id="mqttUser" maxlength="63" autocapitalize="none" spellcheck="false"></div>
+                  <div><label for="mqttPassword" data-mqtt="password">Пароль</label><input id="mqttPassword" type="password" maxlength="127" autocomplete="new-password" aria-describedby="mqttPasswordHint"><small id="mqttPasswordHint" data-mqtt="passwordHint">Порожній — не змінювати</small></div>
+                  <div><label for="mqttInterval" data-mqtt="interval">Інтервал публікації, с</label><input id="mqttInterval" type="number" min="1" max="30" required></div>
+                </div>
+                <div class="mqtt-diagnostics">
+                  <div class="storage-stat"><span data-mqtt="age">Остання публікація, с</span><strong id="mqttAge">—</strong></div>
+                  <div class="storage-stat"><span data-mqtt="error">Помилки підключення</span><strong id="mqttError">—</strong></div>
+                </div>
+                <div class="mqtt-actions"><button class="btn secondary" id="mqttReload" type="button" data-mqtt="reload">Оновити</button><button class="btn primary" id="mqttSave" type="submit" disabled data-mqtt="save">Зберегти</button><p id="mqttResult" class="muted" role="status"></p></div>
               </form>
             </article>
 

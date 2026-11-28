@@ -755,17 +755,20 @@
   },0)));
   let mqttLoaded=false,mqttDirty=false,mqttBusy=false,mqttData=null;
   const mqttWords={
-    uk:{enabled:"Увімкнути MQTT",host:"Адреса брокера",port:"Порт",user:"Користувач",password:"Пароль (порожній — не змінювати)",interval:"Інтервал, с",reload:"Оновити",save:"Зберегти",states:["Вимкнено","Немає Wi-Fi","Очікування даних","Підключення","Підключено","Помилка","Модуль недоступний"],age:"Остання публікація, с",error:"Код помилки",saved:"Збережено",failed:"Не вдалося підтвердити збереження",pending:"Збереження…"},
-    en:{enabled:"Enable MQTT",host:"Broker address",port:"Port",user:"Username",password:"Password (blank keeps current)",interval:"Interval, s",reload:"Reload",save:"Save",states:["Disabled","No Wi-Fi","Waiting for data","Connecting","Connected","Error","Module unavailable"],age:"Last publication, s",error:"Error code",saved:"Saved",failed:"Could not confirm save",pending:"Saving…"}
+    uk:{enabled:"Увімкнути MQTT",host:"Адреса брокера",port:"Порт",user:"Користувач",password:"Пароль",passwordHint:"Порожній — не змінювати",none:"Відсутні",loadFailed:"Не вдалося завантажити налаштування",interval:"Інтервал публікації, с",reload:"Оновити",save:"Зберегти",states:["Вимкнено","Немає Wi-Fi","Очікування даних","Підключення","Підключено","Помилка","Модуль недоступний"],age:"Остання публікація, с",error:"Помилки підключення",saved:"Збережено",failed:"Не вдалося підтвердити збереження",pending:"Збереження…"},
+    en:{enabled:"Enable MQTT",host:"Broker address",port:"Port",user:"Username",password:"Password",passwordHint:"Blank keeps current password",none:"None",loadFailed:"Could not load settings",interval:"Publication interval, s",reload:"Reload",save:"Save",states:["Disabled","No Wi-Fi","Waiting for data","Connecting","Connected","Error","Module unavailable"],age:"Last publication, s",error:"Connection errors",saved:"Saved",failed:"Could not confirm save",pending:"Saving…"}
   };
   function mqttLabels(){
     const w=mqttWords[language];
     document.querySelectorAll("[data-mqtt]").forEach(n=>n.textContent=w[n.dataset.mqtt]);
     if(mqttData){
       const d=mqttData;
-      $("mqttStatus").textContent=(w.states[d.status]||"—")+
-        (d.error?" · "+w.error+": "+d.error:"")+
-        (d.lastPublishAge===null?"":" · "+w.age+": "+d.lastPublishAge);
+      const badge=$("mqttStatus");
+      badge.textContent=w.states[d.status]||"—";
+      badge.classList.toggle("ok",d.status===4);
+      badge.classList.toggle("warn",d.status===5||d.status===6);
+      $("mqttAge").textContent=d.lastPublishAge===null?"—":String(d.lastPublishAge);
+      $("mqttError").textContent=d.error?String(d.error):w.none;
     }
   }
   async function mqttRead(){
@@ -785,14 +788,15 @@
         $("mqttPassword").value="";
         mqttLoaded=true;mqttDirty=false;
       }
+      $("mqttEnabled").disabled=false;
       $("mqttSave").disabled=!mqttLoaded||d.pending;
       mqttLabels();
-    }catch(e){$("mqttStatus").textContent=mqttWords[language].failed+" ("+e.message+")";$("mqttSave").disabled=true;}
+    }catch(e){mqttData=null;const badge=$("mqttStatus");badge.textContent=mqttWords[language].loadFailed+" ("+e.message+")";badge.classList.remove("ok");badge.classList.add("warn");$("mqttAge").textContent="—";$("mqttError").textContent="—";$("mqttEnabled").disabled=true;$("mqttSave").disabled=true;}
   }
   $("mqttForm").addEventListener("input",()=>mqttDirty=true);
   $("mqttReload").addEventListener("click",()=>mqttRefresh(true));
   $("mqttForm").addEventListener("submit",async e=>{
-    e.preventDefault();if(mqttBusy||!mqttLoaded)return;
+    e.preventDefault();if(mqttBusy||!mqttLoaded||!mqttData)return;
     mqttBusy=true;$("mqttSave").disabled=true;$("mqttReload").disabled=true;
     const w=mqttWords[language], old=mqttData.revision;
     $("mqttResult").textContent=w.pending;
