@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#0b111a">
   <title>Gagguino — Espresso Monitor</title>
   <link rel="stylesheet" href="/css/style.css?v=compact-mobile-1">
-  <script defer src="/js/app.js?v=telemetry-watchdog-1"></script>
+  <script defer src="/js/app.js?v=mqtt-settings-1"></script>
 </head>
 <body>
   <div class="shell">
@@ -133,6 +133,22 @@
               <button class="btn danger" type="button" id="rebootButton"><span data-i18n="s58">Перезапустити ESP32</span></button>
               <p id="systemActionStatus" class="muted" role="status" aria-live="polite"></p>
             </article>
+            <article class="card">
+              <h2>Home Assistant / MQTT</h2>
+              <p id="mqttStatus" class="muted" role="status">—</p>
+              <form id="mqttForm" autocomplete="off">
+                <p><label><input id="mqttEnabled" type="checkbox"> <span data-mqtt="enabled">Увімкнути MQTT</span></label></p>
+                <p><label for="mqttHost" data-mqtt="host">Адреса брокера</label><br><input id="mqttHost" maxlength="127" type="text"></p>
+                <p><label for="mqttPort" data-mqtt="port">Порт</label><br><input id="mqttPort" type="number" min="1" max="65535" required></p>
+                <p><label for="mqttUser" data-mqtt="user">Користувач</label><br><input id="mqttUser" maxlength="63"></p>
+                <p><label for="mqttPassword" data-mqtt="password">Пароль (порожній — не змінювати)</label><br><input id="mqttPassword" type="password" maxlength="127" autocomplete="new-password"></p>
+                <p><label for="mqttInterval" data-mqtt="interval">Інтервал, с</label><br><input id="mqttInterval" type="number" min="1" max="30" required></p>
+                <button class="btn secondary" id="mqttReload" type="button" data-mqtt="reload">Оновити</button>
+                <button class="btn" id="mqttSave" type="submit" disabled data-mqtt="save">Зберегти</button>
+                <p id="mqttResult" class="muted" role="status"></p>
+              </form>
+            </article>
+
         </div>
       </section>
       

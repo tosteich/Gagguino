@@ -299,6 +299,32 @@ void initWebServerControllers() {
   });
 
   // Read-only identification of the controller compiled into this firmware.
+  server.on("/api/system/mqtt", HTTP_GET, [](AsyncWebServerRequest *request) {
+    String body=haSettingsJson();
+    if (!body.length()) { request->send(503,"text/plain","MQTT settings unavailable"); return; }
+    auto *response=request->beginResponse(200,"application/json",body);
+    response->addHeader("Cache-Control","no-store");
+    request->send(response);
+  });
+  server.on("/api/system/mqtt", HTTP_POST, [](AsyncWebServerRequest *request) {
+    const char *keys[]={"enabled","host","port","user","password","interval"};
+    for (const char *key:keys) if (!request->hasParam(key,true)) {
+      request->send(400,"text/plain","Missing parameter"); return;
+    }
+    auto value=[&](const char *key){return request->getParam(key,true)->value();};
+    auto numeric=[](const String &s) {
+      if (!s.length() || s.length()>5) return false;
+      for(size_t i=0;i<s.length();++i) if(s[i]<'0'||s[i]>'9') return false;
+      return true;
+    };
+    if ((value("enabled")!="0" && value("enabled")!="1") ||
+        !numeric(value("port")) || !numeric(value("interval"))) {
+      request->send(400,"text/plain","Invalid parameter"); return;
+    }
+    int result=haQueueSettings(value("enabled")=="1",value("host"),value("port").toInt(),
+                                value("user"),value("password"),value("interval").toInt());
+    request->send(result,"text/plain",result==202?"Queued":"MQTT settings rejected");
+  });
   server.on("/api/system/boiler-pid", HTTP_GET, [](AsyncWebServerRequest *request) {
 #ifdef GAGGUINO_EXPERIMENTAL_BOILER_PID
     const String json = String("{\"active\":\"experimental\",\"shadow\":\"legacy\",\"overtempTripped\":")

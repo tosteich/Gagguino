@@ -753,4 +753,66 @@
     $("downloadThermalTrace").textContent=uk?"Завантажити CSV":"Download CSV";
     refreshThermalTrace();
   },0)));
+  let mqttLoaded=false,mqttDirty=false,mqttBusy=false,mqttData=null;
+  const mqttWords={
+    uk:{enabled:"Увімкнути MQTT",host:"Адреса брокера",port:"Порт",user:"Користувач",password:"Пароль (порожній — не змінювати)",interval:"Інтервал, с",reload:"Оновити",save:"Зберегти",states:["Вимкнено","Немає Wi-Fi","Очікування даних","Підключення","Підключено","Помилка","Модуль недоступний"],age:"Остання публікація, с",error:"Код помилки",saved:"Збережено",failed:"Не вдалося підтвердити збереження",pending:"Збереження…"},
+    en:{enabled:"Enable MQTT",host:"Broker address",port:"Port",user:"Username",password:"Password (blank keeps current)",interval:"Interval, s",reload:"Reload",save:"Save",states:["Disabled","No Wi-Fi","Waiting for data","Connecting","Connected","Error","Module unavailable"],age:"Last publication, s",error:"Error code",saved:"Saved",failed:"Could not confirm save",pending:"Saving…"}
+  };
+  function mqttLabels(){
+    const w=mqttWords[language];
+    document.querySelectorAll("[data-mqtt]").forEach(n=>n.textContent=w[n.dataset.mqtt]);
+    if(mqttData){
+      const d=mqttData;
+      $("mqttStatus").textContent=(w.states[d.status]||"—")+
+        (d.error?" · "+w.error+": "+d.error:"")+
+        (d.lastPublishAge===null?"":" · "+w.age+": "+d.lastPublishAge);
+    }
+  }
+  async function mqttRead(){
+    const r=await fetch("/api/system/mqtt",{cache:"no-store"});
+    if(!r.ok)throw Error(r.status);
+    return r.json();
+  }
+  async function mqttRefresh(force=false){
+    if(mqttBusy)return;
+    try{
+      const d=await mqttRead();
+      mqttData=d;
+      if(force||!mqttLoaded||!mqttDirty){
+        $("mqttEnabled").checked=d.enabled;
+        $("mqttHost").value=d.host;$("mqttPort").value=d.port;
+        $("mqttUser").value=d.user;$("mqttInterval").value=d.interval;
+        $("mqttPassword").value="";
+        mqttLoaded=true;mqttDirty=false;
+      }
+      $("mqttSave").disabled=!mqttLoaded||d.pending;
+      mqttLabels();
+    }catch(e){$("mqttStatus").textContent=mqttWords[language].failed+" ("+e.message+")";$("mqttSave").disabled=true;}
+  }
+  $("mqttForm").addEventListener("input",()=>mqttDirty=true);
+  $("mqttReload").addEventListener("click",()=>mqttRefresh(true));
+  $("mqttForm").addEventListener("submit",async e=>{
+    e.preventDefault();if(mqttBusy||!mqttLoaded)return;
+    mqttBusy=true;$("mqttSave").disabled=true;$("mqttReload").disabled=true;
+    const w=mqttWords[language], old=mqttData.revision;
+    $("mqttResult").textContent=w.pending;
+    try{
+      const data=new URLSearchParams({enabled:$("mqttEnabled").checked?"1":"0",host:$("mqttHost").value.trim(),port:$("mqttPort").value,user:$("mqttUser").value,password:$("mqttPassword").value,interval:$("mqttInterval").value});
+      const r=await fetch("/api/system/mqtt",{method:"POST",body:data});
+      if(r.status!==202)throw Error(r.status);
+      let confirmed=false;
+      for(let i=0;i<25;i++){
+        await new Promise(resolve=>setTimeout(resolve,500));
+        const d=await mqttRead();
+        if(!d.pending&&d.revision!==old){confirmed=true;break;}
+      }
+      if(!confirmed)throw Error("NVS");
+      mqttDirty=false;$("mqttPassword").value="";$("mqttResult").textContent=w.saved;
+    }catch(e){$("mqttResult").textContent=w.failed+" ("+e.message+")";}
+    finally{mqttBusy=false;$("mqttReload").disabled=false;await mqttRefresh();}
+  });
+  window.addEventListener("hashchange",()=>{if(currentPage()==="system")mqttRefresh();});
+  document.querySelectorAll("[data-lang]").forEach(b=>b.addEventListener("click",mqttLabels));
+  setInterval(()=>{if(currentPage()==="system")mqttRefresh();},5000);
+  mqttLabels();if(currentPage()==="system")mqttRefresh();
 })();
