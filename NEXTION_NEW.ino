@@ -23,6 +23,7 @@
 #include "ThermalTraceCore.h"
 #include <freertos/semphr.h>
 #include "UsbWebAssetUpdater.h"
+#include "HomeAssistant.h"
 
 #define BUTTON_PIN 32  //button
 #define STEAM_BUTTON_PIN 26  //button
@@ -320,6 +321,13 @@ void loop() {
   }
 #endif
   boiler.updateHeater();
+
+  haPublishSnapshot(temperatureFresh && currentTemperature > 0 && currentTemperature < 145 ? currentTemperature : NAN,
+                    manometer.isValid() ? currentPressure : NAN,
+                    boilerPid.getSetPoint(),
+                    stopWatch.getIsFlow() && isBrewEnabled ? pumpPid.getSetPoint() / 10.0f : NAN,
+                    heatPower, stopWatch.getIsFlow() && pumpGateEnabledInLoop ? (int)pumpPower : 0,
+                    stopWatch.getTimerTime(), stopWatch.getIsFlow(), isSteaming, isBrewEnabled);
 
   firstRefresh();
 

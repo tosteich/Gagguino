@@ -66,6 +66,7 @@ void setup(void) {
   setupBenchLmtSimulation();
 #endif
   initDeclineMatrix();
+  haBegin();
 
   for(uint8_t i = 0; i < sizeof(settings)/sizeof(setting); ++i) {
        Serial.print(settings[i].key);
