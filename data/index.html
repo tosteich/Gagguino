@@ -133,6 +133,23 @@
               <button class="btn danger" type="button" id="rebootButton"><span data-i18n="s58">Перезапустити ESP32</span></button>
               <p id="systemActionStatus" class="muted" role="status" aria-live="polite"></p>
             </article>
+            <article class="card mqtt-card" id="otaCard">
+              <div class="mqtt-heading"><h2 data-ota="title">Оновлення прошивки</h2><span id="otaState" class="status-badge">—</span></div>
+              <div class="storage-stat"><span data-ota="running">Активний розділ</span><strong id="otaRunning">—</strong></div>
+              <div class="storage-stat"><span data-ota="next">Розділ оновлення</span><strong id="otaNext">—</strong></div>
+              <div class="storage-stat"><span data-ota="space">Доступний розмір</span><strong id="otaSpace">—</strong></div>
+              <form id="otaForm" autocomplete="off">
+                <div class="mqtt-fields">
+                  <div><label for="otaPassword" data-ota="password">Пароль OTA</label><input id="otaPassword" type="password" autocomplete="new-password" required minlength="8"></div>
+                  <div><label for="otaFile" data-ota="file">Файл прошивки (.bin)</label><input id="otaFile" type="file" accept=".bin" required></div>
+                  <div><label for="otaMd5" data-ota="md5">MD5 файлу</label><input id="otaMd5" required maxlength="32" pattern="[0-9a-fA-F]{32}" spellcheck="false"></div>
+                </div>
+                <p class="hint" data-ota="hint">Лише файл застосунку. Не використовуйте merged.bin або образ LittleFS. Оновлення вимикає нагрівач і помпу.</p>
+                <progress id="otaProgress" value="0" max="100" style="width:100%"></progress>
+                <div class="mqtt-actions"><button type="button" class="btn secondary" id="otaRefresh" data-ota="refresh">Оновити стан</button><button type="submit" class="btn primary" id="otaUpload" disabled data-ota="upload">Оновити прошивку</button></div>
+                <p id="otaResult" class="muted" role="status" aria-live="polite"></p>
+              </form>
+            </article>
             <article class="card mqtt-card">
               <div class="mqtt-heading">
                 <h2><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 10 9-7 9 7v10H3z"/><path d="M8 16h8M10 13l2-2 2 2"/><circle cx="12" cy="16" r="1"/></svg>Home Assistant / MQTT</h2>
