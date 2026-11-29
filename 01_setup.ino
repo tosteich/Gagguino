@@ -34,6 +34,7 @@ void setup(void) {
   initBoilerWebCommandQueue();
   initFullWebSettingsQueue();
   initWebSocket();
+  wifiManagerRegisterPortal(server);
   initWebServerControllers();
   DefaultHeaders::Instance().addHeader("Access-Control-Allow-Origin", "*");
   server.begin();
