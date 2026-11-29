@@ -29,6 +29,12 @@ static const char* assetTarget=nullptr;
 static size_t assetSize=0, assetWritten=0;
 static std::atomic<uint32_t> assetLast{0};
 static std::atomic<bool> assetActive{false};
+static std::atomic<unsigned> assetReceived{0}, assetExpected{0}, assetError{0};
+inline void recordAssetError(unsigned code){
+  assetError.store(code);
+  Serial.printf("Web asset OTA: error=%u received=%u expected=%u\n",
+    code,assetReceived.load(),assetExpected.load());
+}
 static String assetMd5;
 inline void abortWebAsset(){
   LittleFS.remove("/asset-upload.tmp");
@@ -41,6 +47,6 @@ inline void pollWebAsset(SemaphoreHandle_t mutex){
   WebOtaGuard guard;
   if(!guard.locked||!assetTarget||(uint32_t)(millis()-assetLast.load())<=30000)return;
   AssetFsGuard fs(mutex);
-  if(fs.locked){Serial.println("Web asset OTA: transfer timeout");abortWebAsset();}
+  if(fs.locked){Serial.println("Web asset OTA: transfer timeout");recordAssetError(1);abortWebAsset();}
 }
 #endif
