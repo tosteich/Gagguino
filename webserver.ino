@@ -340,6 +340,8 @@ void initWebServerControllers() {
       request->send(409, "text/plain", "OTA partitions unavailable");
       return;
     }
+    WifiNetworkGuard networkGuard;
+    if(!networkGuard.locked || wifiNetworkBusy()){request->send(409,"text/plain","WiFi operation active");return;}
     OtaMode expected = OtaMode::NORMAL;
     const OtaMode desired = OtaMode::REQUESTED;
     if (!otaMode.compare_exchange_strong(expected, desired)) {
@@ -378,6 +380,8 @@ void initWebServerControllers() {
       request->send(409, "text/plain", "OTA partitions unavailable");
       return;
     }
+    WifiNetworkGuard networkGuard;
+    if(!networkGuard.locked || wifiNetworkBusy()){request->send(409,"text/plain","WiFi operation active");return;}
     OtaMode expected = OtaMode::NORMAL;
     const OtaMode desired = OtaMode::WEB_REQUESTED;
     if (!otaMode.compare_exchange_strong(expected, desired)) {
@@ -389,6 +393,8 @@ void initWebServerControllers() {
   server.on("/api/system/ota/rollback", HTTP_POST, [](AsyncWebServerRequest *r) {
     if (!r->authenticate("ota", GAGGUINO_OTA_PASSWORD)) { r->send(401,"text/plain","Invalid OTA password"); return; }
     if (!otaPartitionsReady) { r->send(409,"text/plain","OTA unavailable"); return; }
+    WifiNetworkGuard networkGuard;
+    if(!networkGuard.locked || wifiNetworkBusy()){r->send(409,"text/plain","WiFi operation active");return;}
     OtaMode expected=OtaMode::NORMAL;
     if (!otaMode.compare_exchange_strong(expected,OtaMode::ROLLBACK_REQUESTED)) {
       r->send(409,"text/plain","Maintenance already active"); return;
@@ -470,6 +476,8 @@ void initWebServerControllers() {
   server.on("/api/system/assets/maintenance", HTTP_POST, [](AsyncWebServerRequest *r) {
     if (!r->authenticate("ota", GAGGUINO_OTA_PASSWORD)) { r->send(401,"text/plain","Invalid OTA password"); return; }
     if (!otaPartitionsReady || !shotArchive.filesystemMutex()) { r->send(409,"text/plain","Unavailable"); return; }
+    WifiNetworkGuard networkGuard;
+    if(!networkGuard.locked || wifiNetworkBusy()){r->send(409,"text/plain","WiFi operation active");return;}
     OtaMode expected=OtaMode::NORMAL;
     if (!otaMode.compare_exchange_strong(expected,OtaMode::ASSET_REQUESTED)) { r->send(409,"text/plain","Busy"); return; }
     r->send(202,"text/plain","Requested");
@@ -986,4 +994,16 @@ void initWebServerControllers() {
 void initWebSocket() {
   ws.onEvent(onEvent);
   server.addHandler(&ws);
+}
+
+// Read the actual sketch-owned OTA state; do not include FirmwareOta.h in WifiManager.cpp.
+bool wifiUserOperationsAllowed(){
+#ifdef GAGGUINO_OTA_BENCH
+  return false;
+#elif defined(GAGGUINO_OTA_MAINTENANCE)
+  const auto mode=otaMode.load();
+  return mode==OtaMode::NORMAL || mode==OtaMode::MANUAL_MONITORING;
+#else
+  return true;
+#endif
 }
