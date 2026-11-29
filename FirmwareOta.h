@@ -23,9 +23,10 @@ inline bool firmwareOtaPartitionsReady() {
 #error "Maintenance OTA cannot be combined with other bench modes"
 #endif
 #ifdef GAGGUINO_OTA_MAINTENANCE
-enum class OtaMode : uint8_t { NORMAL, REQUESTED, MAINTENANCE, WEB_REQUESTED, WEB_MAINTENANCE, ASSET_REQUESTED, ASSET_MAINTENANCE };
+enum class OtaMode : uint8_t { NORMAL, REQUESTED, MAINTENANCE, WEB_REQUESTED, WEB_MAINTENANCE, ASSET_REQUESTED, ASSET_MAINTENANCE, ROLLBACK_REQUESTED, ROLLBACK_MAINTENANCE };
 static std::atomic<OtaMode> otaMode{OtaMode::NORMAL};
 static std::atomic<bool> otaRequestRejected{false};
+static std::atomic<int> rollbackError{0};
 static std::atomic<bool> webOtaReboot{false};
 static std::atomic<uint32_t> webOtaRebootAt{0};
 static std::atomic_flag webOtaLock = ATOMIC_FLAG_INIT;
@@ -42,6 +43,24 @@ inline void webOtaAbort() {
   webOtaOwner=nullptr;
   webOtaActive.store(false);
   webOtaSize = webOtaWritten = 0;
+}
+// Only called from the main loop after both outputs are inhibited.
+// ESP-IDF validates the complete image before selecting the boot partition.
+inline void firmwareRollback() {
+  const esp_partition_t* running=esp_ota_get_running_partition();
+  const esp_partition_t* next=esp_ota_get_next_update_partition(nullptr);
+  if (!running || !next || running->address==next->address) {
+    rollbackError.store(ESP_ERR_INVALID_STATE); return;
+  }
+  const esp_err_t result=esp_ota_set_boot_partition(next);
+  if(result!=ESP_OK){
+    rollbackError.store(result);
+    Serial.printf("OTA rollback refused: %s\n",esp_err_to_name(result));
+    return;
+  }
+  Serial.printf("OTA rollback: %s -> %s\n",running->label,next->label);
+  webOtaRebootAt.store(millis()+1500);
+  webOtaReboot.store(true);
 }
 inline void webOtaPoll() {
   if (webOtaReboot.load() && (int32_t)(millis()-webOtaRebootAt.load()) >= 0) {
