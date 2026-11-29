@@ -1061,7 +1061,7 @@
     });
     document.querySelectorAll("[data-lang]").forEach(b=>b.addEventListener("click",otaLabels));
     window.addEventListener("hashchange",()=>{if(currentPage()==="system")otaRefresh();});
-    otaLabels();otaRefresh();setInterval(()=>{if(!otaBusy&&$("manualForm"))otaRefresh();},5000);
+    otaLabels();otaRefresh();setInterval(()=>{if(!otaBusy&&$("manualForm")&&currentPage()==="system"&&!document.hidden)otaRefresh();},5000);
   }
   // MD5 of a bounded file; integrity check only, not authentication.
   function assetMD5(bytes){
