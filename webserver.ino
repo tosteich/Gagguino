@@ -312,7 +312,7 @@ void initWebServerControllers() {
       String(ESP.getSketchSize()) + "}";
 #ifdef GAGGUINO_OTA_MAINTENANCE
     json.remove(json.length()-1);
-    json += ",\"rollbackApiVersion\":1,\"rollbackError\":" + String(rollbackError.load()) + ",\"maintenanceExitApiVersion\":1,\"maintenanceExitState\":" + String((unsigned)maintenanceExitState.load()) + ",\"manualApiVersion\":1,\"manualExitRejected\":" + (manualExitRejected.load()?"true":"false") + "}";
+    json += ",\"rollbackApiVersion\":1,\"rollbackError\":" + String(rollbackError.load()) + ",\"maintenanceExitApiVersion\":1,\"maintenanceExitState\":" + String((unsigned)maintenanceExitState.load()) + ",\"manualApiVersion\":1,\"manualExitRejected\":" + (manualExitRejected.load()?"true":"false") + ",\"manualRejectReason\":" + String((unsigned)manualRejectReason.load()) + "}";
 #endif
     auto* response = request->beginResponse(200, "application/json", json);
     response->addHeader("Cache-Control", "no-store");
