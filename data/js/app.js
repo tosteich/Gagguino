@@ -837,8 +837,8 @@
   }
   // Firmware update; the password stays in memory only.
   const otaWords={
-    uk:{title:"Оновлення прошивки",running:"Активний розділ",next:"Розділ оновлення",space:"Доступний розмір",password:"Пароль OTA",file:"Файл прошивки (.bin)",md5:"MD5 файлу",hint:"Лише файл застосунку. Не використовуйте merged.bin або образ LittleFS. Оновлення вимикає нагрівач і помпу.",refresh:"Оновити стан",upload:"Оновити прошивку",confirm:"Перейти в режим обслуговування та оновити прошивку? Вимкніть пролив і пару.",sending:"Передавання",failed:"Помилка оновлення. Режим обслуговування може залишатися активним",reboot:"Запис підтверджено. Очікування перезапуску…",verified:"ESP32 завантажилася з нового розділу.",unknown:"Не вдалося підтвердити перезапуск. Перевірте Serial Monitor.",invalid:"Некоректний файл або розмір",states:{normal:"Готово",rejected:"Відхилено",requested:"Очікування",web_maintenance:"Веб-обслуговування",maintenance:"Arduino OTA",disabled:"Вимкнено",bench:"Стенд"}},
-    en:{title:"Firmware update",running:"Active partition",next:"Update partition",space:"Available space",password:"OTA password",file:"Firmware file (.bin)",md5:"File MD5",hint:"Application binary only. Do not use merged.bin or a LittleFS image. Updating disables the heater and pump.",refresh:"Refresh status",upload:"Update firmware",confirm:"Enter maintenance and update firmware? Release brew and steam switches.",sending:"Uploading",failed:"Update failed. Maintenance may still be active",reboot:"Write confirmed. Waiting for restart…",verified:"ESP32 booted from the new partition.",unknown:"Restart not confirmed. Check Serial Monitor.",invalid:"Invalid file or size",states:{normal:"Ready",rejected:"Rejected",requested:"Pending",web_maintenance:"Web maintenance",maintenance:"Arduino OTA",disabled:"Disabled",bench:"Bench"}}
+    uk:{rollback:"Відкотити прошивку",rollbackHint:"Попередній розділ може містити несумісну прошивку. Веб-файли та налаштування не відкочуються.",rollbackConfirm:"Вимкніть пролив і пару. Завантажити попередню прошивку? Веб-файли та налаштування залишаться поточними.",rollbackFailed:"Відкат не підтверджено",title:"Оновлення прошивки",running:"Активний розділ",next:"Розділ оновлення",space:"Доступний розмір",password:"Пароль OTA",file:"Файл прошивки (.bin)",md5:"MD5 файлу",hint:"Лише файл застосунку. Не використовуйте merged.bin або образ LittleFS. Оновлення вимикає нагрівач і помпу.",refresh:"Оновити стан",upload:"Оновити прошивку",confirm:"Перейти в режим обслуговування та оновити прошивку? Вимкніть пролив і пару.",sending:"Передавання",failed:"Помилка оновлення. Режим обслуговування може залишатися активним",reboot:"Запис підтверджено. Очікування перезапуску…",verified:"ESP32 завантажилася з нового розділу.",unknown:"Не вдалося підтвердити перезапуск. Перевірте Serial Monitor.",invalid:"Некоректний файл або розмір",states:{normal:"Готово",rejected:"Відхилено",requested:"Очікування",web_maintenance:"Веб-обслуговування",maintenance:"Arduino OTA",disabled:"Вимкнено",bench:"Стенд"}},
+    en:{rollback:"Rollback firmware",rollbackHint:"The other partition may contain incompatible firmware. Web assets and settings are not rolled back.",rollbackConfirm:"Release brew and steam switches. Boot the previous firmware? Web assets and settings remain unchanged.",rollbackFailed:"Rollback not confirmed",title:"Firmware update",running:"Active partition",next:"Update partition",space:"Available space",password:"OTA password",file:"Firmware file (.bin)",md5:"File MD5",hint:"Application binary only. Do not use merged.bin or a LittleFS image. Updating disables the heater and pump.",refresh:"Refresh status",upload:"Update firmware",confirm:"Enter maintenance and update firmware? Release brew and steam switches.",sending:"Uploading",failed:"Update failed. Maintenance may still be active",reboot:"Write confirmed. Waiting for restart…",verified:"ESP32 booted from the new partition.",unknown:"Restart not confirmed. Check Serial Monitor.",invalid:"Invalid file or size",states:{normal:"Ready",rejected:"Rejected",requested:"Pending",web_maintenance:"Web maintenance",maintenance:"Arduino OTA",disabled:"Disabled",bench:"Bench"}}
   };
   if($("otaForm")){
     let otaData=null,otaBusy=false;
@@ -849,6 +849,7 @@
       $("otaState").textContent=otaData?(ow().states[otaData.state]||otaData.state):"—";
       $("otaUpload").disabled=otaBusy||!otaData||!otaData.ready||!["normal","rejected","web_maintenance"].includes(otaData.state);
       $("otaRefresh").disabled=otaBusy;
+      if($("otaRollback"))$("otaRollback").disabled=otaBusy||!otaData||otaData.rollbackApiVersion!==1||!otaData.ready||!["normal","rejected"].includes(otaData.state);
       for(const id of ["otaPassword","otaFile"])$(id).disabled=otaBusy;
     }
     async function otaRead(){
@@ -863,6 +864,29 @@
       otaLabels();
     }
     $("otaRefresh").addEventListener("click",otaRefresh);
+    if($("otaRollback"))$("otaRollback").addEventListener("click",async()=>{
+      if(otaBusy||!otaData||otaData.rollbackApiVersion!==1)return;
+      if(!$("otaPassword").reportValidity()||!confirm(ow().rollbackConfirm))return;
+      const auth="Basic "+btoa(String.fromCharCode(...new TextEncoder().encode("ota:"+$("otaPassword").value)));
+      $("otaPassword").value="";
+      const old=otaData.running;
+      otaBusy=true;otaLabels();$("otaProgress").value=0;
+      try{
+        const r=await fetch("/api/system/ota/rollback",{method:"POST",headers:{Authorization:auth},signal:AbortSignal.timeout(10000)});
+        if(r.status!==202)throw Error("HTTP "+r.status);
+        $("otaResult").textContent=ow().reboot;
+        let verified=false;
+        for(let i=0;i<30;i++){
+          await sleep(1500);
+          let d;try{d=await otaRead();}catch(_){continue;}
+          if(d.running!==old){verified=true;break;}
+          if(d.rollbackError)throw Error("ESP-IDF "+d.rollbackError);
+          if(d.state==="rejected")throw Error(ow().states.rejected);
+        }
+        $("otaResult").textContent=verified?ow().verified:ow().rollbackFailed;
+      }catch(e){$("otaResult").textContent=ow().rollbackFailed+" ("+e.message+")";}
+      finally{otaBusy=false;await otaRefresh();}
+    });
     $("otaForm").addEventListener("submit",async e=>{
       e.preventDefault();
       if(otaBusy||!otaData)return;
