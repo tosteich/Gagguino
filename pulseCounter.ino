@@ -1,4 +1,6 @@
 #include "driver/pulse_cnt.h"
+#include <freertos/queue.h>
+#include <freertos/task.h>
 
 #define LMT_TIMER_INTERVAL 5000  // microseconds
 // Require sustained silence before declaring a completed LMT01 pulse train.
@@ -8,9 +10,9 @@
 static pcnt_unit_handle_t lmtPcntUnit = nullptr;
 static pcnt_channel_handle_t lmtPcntChannel = nullptr;
 
-int pulseCounter = 0;
+int pulseCounter = 0; // loop-owned diagnostic snapshot
 int oldPulseCount = 0;
-uint32_t lastPcntChangeMs = 0;
+static std::atomic<int> lmtRawSnapshot{0}, lmtPreviousSnapshot{0};
 #ifdef GAGGUINO_LMT_BENCH_TEST
 // Diagnostic-only counters: no extra Serial I/O in the PCNT sampling path.
 uint32_t benchPcntReads = 0;
@@ -52,83 +54,118 @@ void initPulseCounter() {
   ESP_ERROR_CHECK(pcnt_unit_start(lmtPcntUnit));
 }
 
-hw_timer_t* lmtTimer = nullptr;
+// Only the sampler task touches PCNT after initialization.
+struct LmtSampleEvent { uint32_t ms; uint32_t value; uint8_t kind; };
+static QueueHandle_t lmtEvents=nullptr;
+static std::atomic<bool> lmtQueueOverflow{false};
+static std::atomic<uint32_t> lmtReads{0};
+static std::atomic<int> lmtLargest{0};
 
-void ARDUINO_ISR_ATTR onLmtTimer() {
-  timeToCheckCounter = true;
+static void enqueueLmtEvent(uint8_t kind,uint32_t value,uint32_t ms) {
+  const LmtSampleEvent event{ms,value,kind};
+  if(xQueueSend(lmtEvents,&event,0)!=pdPASS)lmtQueueOverflow.store(true);
+}
+
+static void lmtSamplerTask(void*) {
+  const TickType_t interval=pdMS_TO_TICKS(5)>0?pdMS_TO_TICKS(5):1;
+  TickType_t wake=xTaskGetTickCount();
+  uint32_t lastSample=micros(), lastChange=millis();
+  int previous=0;
+  bool discard=true; // initial PCNT contents may start in the middle of a train
+  for(;;){
+    vTaskDelayUntil(&wake,interval);
+    const uint32_t us=micros(), now=millis(), gap=us-lastSample;
+    lastSample=us;
+    if(gap>=15000u)enqueueLmtEvent(21,gap,now);
+    if(gap>=40000u){
+      discard=true;
+      lastChange=now;
+      enqueueLmtEvent(27,gap,now);
+      wake=xTaskGetTickCount(); // do not run a burst of catch-up polls
+    }
+    int count=0;
+    if(pcnt_unit_get_count(lmtPcntUnit,&count)!=ESP_OK){
+      discard=true;lastChange=now;
+      enqueueLmtEvent(24,0,now);
+      continue;
+    }
+    lmtReads.fetch_add(1,std::memory_order_relaxed);
+    if(count>lmtLargest.load(std::memory_order_relaxed))lmtLargest.store(count,std::memory_order_relaxed);
+    lmtRawSnapshot.store(count,std::memory_order_relaxed);
+    lmtPreviousSnapshot.store(previous,std::memory_order_relaxed);
+    if(count!=previous){previous=count;lastChange=now;continue;}
+    if(uint32_t(now-lastChange)<LMT_FRAME_IDLE_MS)continue;
+    if(count<=0 && !discard)continue;
+    if(pcnt_unit_clear_count(lmtPcntUnit)!=ESP_OK){
+      discard=true;lastChange=now;
+      enqueueLmtEvent(24,0,now);
+      continue;
+    }
+    previous=0;lastChange=now;
+    if(discard){discard=false;continue;}
+    enqueueLmtEvent(26,uint32_t(count),now);
+  }
 }
 
 void checkThermoPulsesCounter() {
-  if (timeToCheckCounter) {
-    timeToCheckCounter = false;
-    static uint32_t previousSampleUs=0;
-    const uint32_t nowUs=micros();
-    const uint32_t gap=nowUs-previousSampleUs;
-    if(previousSampleUs && gap>=15000u) recordBrewDiag((21u<<24)|(gap>0xffffffu?0xffffffu:gap));
-    previousSampleUs=nowUs;
-    checkCounter();
-  }
-}
-
-void checkCounter() {
-  int count = 0;
-  if (pcnt_unit_get_count(lmtPcntUnit, &count) != ESP_OK) {
-    recordBrewDiag(24u<<24);
+  if(!lmtEvents)return;
+  pulseCounter=lmtRawSnapshot.load(std::memory_order_relaxed);
+  oldPulseCount=lmtPreviousSnapshot.load(std::memory_order_relaxed);
 #ifdef GAGGUINO_LMT_BENCH_TEST
-    ++benchPcntErrors;
+  benchPcntReads=lmtReads.load(std::memory_order_relaxed);
+  benchLargestCount=lmtLargest.load(std::memory_order_relaxed);
 #endif
+  if(lmtQueueOverflow.exchange(false)){
+    xQueueReset(lmtEvents);
+    temperatureGuard.reset();
+    recordBrewDiag(28u<<24);
     return;
   }
+  LmtSampleEvent e;
+  for(unsigned i=0;i<16 && xQueueReceive(lmtEvents,&e,0)==pdPASS;++i){
+    if(e.kind!=26){
+      recordBrewDiag((uint32_t(e.kind)<<24)|(e.value>0xffffffu?0xffffffu:e.value));
+      if(e.kind==24 || e.kind==27)temperatureGuard.reset();
 #ifdef GAGGUINO_LMT_BENCH_TEST
-  ++benchPcntReads;
-  if (count > benchLargestCount) benchLargestCount = count;
+      if(e.kind==24)++benchPcntErrors;
 #endif
-  pulseCounter = count;
-  const uint32_t nowMs = millis();
-
-  if (pulseCounter <= 0) {
-    oldPulseCount = 0;
-    lastPcntChangeMs = nowMs;
-    return;
-  }
-
-  if (pulseCounter != oldPulseCount) {
-    oldPulseCount = pulseCounter;
-    lastPcntChangeMs = nowMs;
-    return;
-  }
-
-  // PCNT has not advanced for an entire idle window.
-  if ((uint32_t)(nowMs - lastPcntChangeMs) < LMT_FRAME_IDLE_MS) {
-    return;
-  }
-
-  // Clear only after a sufficient quiet interval between pulse trains.
-  ESP_ERROR_CHECK(pcnt_unit_clear_count(lmtPcntUnit));
-  oldPulseCount = 0;
-  lastPcntChangeMs = nowMs;
-  const bool accepted = temperatureGuard.accept(pulseCounter, nowMs);
-  if(!accepted) {
-    const unsigned kind=(pulseCounter<TemperatureGuard::kMinPulses || pulseCounter>TemperatureGuard::kMaxPulses)?20u:25u;
-    recordBrewDiag((kind<<24)|(uint32_t(pulseCounter)&0xffffffu));
-  }
+      continue;
+    }
+    if(uint32_t(millis()-e.ms)>TemperatureGuard::kMaxAgeMs){
+      temperatureGuard.reset();
+      recordBrewDiag(29u<<24);
+      continue;
+    }
+    const int count=int(e.value);
+    const bool accepted=temperatureGuard.accept(count,e.ms);
+    if(!accepted){
+      const unsigned kind=(count<TemperatureGuard::kMinPulses || count>TemperatureGuard::kMaxPulses)?20u:25u;
+      recordBrewDiag((kind<<24)|(e.value&0xffffffu));
+    }
 #ifdef GAGGUINO_LMT_BENCH_TEST
-  ++benchCompleteFrames;
-  benchLastFrameCount = pulseCounter;
-  if (accepted) ++benchAcceptedFrames;
-  else { ++benchRejectedFrames; benchLastRejectedFrameCount = pulseCounter; }
+    ++benchCompleteFrames;
+    benchLastFrameCount=count;
+    if(accepted)++benchAcceptedFrames;
+    else {++benchRejectedFrames;benchLastRejectedFrameCount=count;}
 #endif
-  if (accepted) {
-    thermoLmt.setCurrentPulses(pulseCounter);
+    if(accepted)thermoLmt.setCurrentPulses(count);
+  }
+  if(lmtQueueOverflow.exchange(false)){
+    xQueueReset(lmtEvents);
+    temperatureGuard.reset();
+    recordBrewDiag(28u<<24);
   }
 }
 
 void initPulseCounterTimer() {
-  lmtTimer = timerBegin(1000000); // 1 MHz: 1 tick = 1 us
-  if (!lmtTimer) {
-    Serial.println("ERROR: Cannot initialize LMT timer");
+  lmtEvents=xQueueCreate(32,sizeof(LmtSampleEvent));
+  if(!lmtEvents){
+    Serial.println("ERROR: cannot allocate LMT event queue; heating remains inhibited");
     return;
   }
-  timerAttachInterrupt(lmtTimer, &onLmtTimer);
-  timerAlarm(lmtTimer, LMT_TIMER_INTERVAL, true, 0);
+  if(xTaskCreatePinnedToCore(lmtSamplerTask,"lmt-sampler",3072,nullptr,3,nullptr,1)!=pdPASS){
+    vQueueDelete(lmtEvents);lmtEvents=nullptr;
+    Serial.println("ERROR: cannot start LMT sampler; heating remains inhibited");
+  }
 }
+
