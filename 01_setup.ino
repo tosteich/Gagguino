@@ -33,11 +33,14 @@ void setup(void) {
   if (!thermalTraceMutex) Serial.println("THERMAL_TRACE: mutex creation failed");
   initBoilerWebCommandQueue();
   initFullWebSettingsQueue();
+  wifiManagerBegin();
   initWebSocket();
   wifiManagerRegisterPortal(server);
   initWebServerControllers();
   DefaultHeaders::Instance().addHeader("Access-Control-Allow-Origin", "*");
+  Serial.println("Web: starting HTTP server");
   server.begin();
+  Serial.println("Web: HTTP server started");
 
   myNex.writeStr("page 0");
   delay(50);
@@ -57,7 +60,6 @@ void setup(void) {
   setupBenchLmtSimulation();
 #endif
   initDeclineMatrix();
-  wifiManagerBegin();
   haBegin();
 
   for(uint8_t i = 0; i < sizeof(settings)/sizeof(setting); ++i) {
