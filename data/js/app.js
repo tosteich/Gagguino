@@ -865,10 +865,11 @@
       let began=false,finishing=false;
       try{
         const initial=await otaRead(),old=initial.running;
+        if(initial.apiVersion!==2)throw Error("OTA API version mismatch; update firmware first");
         if(initial.state!=="web_maintenance"){
-          await post("maintenance?web=1");
+          await post("web-maintenance");
           let ready=false;
-          for(let i=0;i<20;i++){await sleep(250);const d=await otaRead();if(d.state==="web_maintenance"){ready=true;break;}if(d.state==="rejected")throw Error(ow().states.rejected);}
+          for(let i=0;i<20;i++){await sleep(250);const d=await otaRead();if(d.state==="web_maintenance"){ready=true;break;}if(d.state==="rejected")throw Error(ow().states.rejected);if(d.state==="maintenance")throw Error("Wrong maintenance mode; restart ESP32");}
           if(!ready)throw Error("Maintenance timeout");
         }
         await post("begin?size="+file.size+"&md5="+md5);began=true;
