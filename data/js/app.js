@@ -850,18 +850,32 @@
   refreshFilePickers();
   // Firmware update; the password stays in memory only.
   const otaWords={
-    uk:{manualTitle:"Режим обслуговування",manualHint:"Нагрівач і помпа вимкнені в ручному режимі, моніторинг продовжує працювати.",manualOn:"Увімкнути режим",manualOff:"Вийти з режиму",manualActive:"Активний",manualInactive:"Вимкнено",manualEnterConfirm:"Вимкнути нагрівач і помпу?",manualExitConfirm:"Вимкніть пролив і пару. Відновити керування нагрівачем і помпою?",manualRejected:"Запит відхилено",manualBrew:"Увімкнено пролив",manualSteam:"Увімкнено пару",manualOvertemp:"Спрацював захист від перегріву",exitMaintenance:"Вийти та перезапустити",exitConfirm:"Вимкніть пролив і пару. Перезапустити ESP32 та повернутися до роботи? Нагрівання може відновитися.",exitDone:"ESP32 перезапущено. Режим обслуговування вимкнено.",exitFailed:"Перезапуск не підтверджено",exitRejected:"Перезапуск відхилено. Перевірте перемикачі проливу та пари.",maintenance:"Увімкнути Arduino OTA",maintenanceHint:"Для Arduino OTA. Нагрівач і помпа вимкнені до перезапуску.",maintenanceConfirm:"Вимкніть пролив і пару. Увімкнути режим обслуговування для Arduino OTA? Для повернення до роботи потрібен перезапуск.",maintenanceActive:"Режим обслуговування активний. Можна завантажувати прошивку через Arduino IDE.",maintenanceFailed:"Не вдалося підтвердити режим обслуговування",rollback:"Відкотити прошивку",rollbackHint:"Попередній розділ може містити несумісну прошивку. Веб-файли та налаштування не відкочуються.",rollbackConfirm:"Вимкніть пролив і пару. Завантажити попередню прошивку? Веб-файли та налаштування залишаться поточними.",rollbackFailed:"Відкат не підтверджено",title:"Оновлення прошивки",running:"Активний розділ",next:"Розділ оновлення",space:"Доступний розмір",password:"Пароль OTA",file:"Файл прошивки (.bin)",md5:"MD5 файлу",hint:"Лише файл застосунку. Не використовуйте merged.bin або образ LittleFS. Оновлення вимикає нагрівач і помпу.",refresh:"Оновити стан",upload:"Оновити прошивку",confirm:"Перейти в режим обслуговування та оновити прошивку? Вимкніть пролив і пару.",sending:"Передавання",failed:"Помилка оновлення. Режим обслуговування може залишатися активним",reboot:"Запис підтверджено. Очікування перезапуску…",verified:"ESP32 завантажилася з нового розділу.",unknown:"Не вдалося підтвердити перезапуск. Перевірте Serial Monitor.",invalid:"Некоректний файл або розмір",states:{manual_monitoring:"Ручне обслуговування",normal:"Готово",rejected:"Відхилено",requested:"Очікування",web_maintenance:"Веб-обслуговування",maintenance:"Arduino OTA",asset_maintenance:"Обслуговування веб-файлів",rollback_maintenance:"Відкат прошивки",disabled:"Вимкнено",bench:"Стенд"}},
-    en:{manualTitle:"Maintenance mode",manualHint:"Heater and pump are disabled in manual mode; monitoring remains active.",manualOn:"Enter maintenance",manualOff:"Exit maintenance",manualActive:"Active",manualInactive:"Off",manualEnterConfirm:"Disable heater and pump?",manualExitConfirm:"Release brew and steam switches. Resume heater and pump control?",manualRejected:"Request refused",manualBrew:"Brew switch active",manualSteam:"Steam switch active",manualOvertemp:"Boiler overtemperature protection active",exitMaintenance:"Exit and restart",exitConfirm:"Release brew and steam switches. Restart ESP32 and resume normal operation? Heating may resume.",exitDone:"ESP32 restarted. Maintenance mode is off.",exitFailed:"Restart not confirmed",exitRejected:"Restart refused. Check brew and steam switches.",maintenance:"Enable Arduino OTA",maintenanceHint:"For Arduino OTA. Heater and pump remain disabled until restart.",maintenanceConfirm:"Release brew and steam switches. Enter maintenance for Arduino OTA? A restart is required to resume operation.",maintenanceActive:"Maintenance mode active. Firmware can be uploaded from Arduino IDE.",maintenanceFailed:"Maintenance mode not confirmed",rollback:"Rollback firmware",rollbackHint:"The other partition may contain incompatible firmware. Web assets and settings are not rolled back.",rollbackConfirm:"Release brew and steam switches. Boot the previous firmware? Web assets and settings remain unchanged.",rollbackFailed:"Rollback not confirmed",title:"Firmware update",running:"Active partition",next:"Update partition",space:"Available space",password:"OTA password",file:"Firmware file (.bin)",md5:"File MD5",hint:"Application binary only. Do not use merged.bin or a LittleFS image. Updating disables the heater and pump.",refresh:"Refresh status",upload:"Update firmware",confirm:"Enter maintenance and update firmware? Release brew and steam switches.",sending:"Uploading",failed:"Update failed. Maintenance may still be active",reboot:"Write confirmed. Waiting for restart…",verified:"ESP32 booted from the new partition.",unknown:"Restart not confirmed. Check Serial Monitor.",invalid:"Invalid file or size",states:{manual_monitoring:"Manual maintenance",normal:"Ready",rejected:"Rejected",requested:"Pending",web_maintenance:"Web maintenance",maintenance:"Arduino OTA",asset_maintenance:"Web asset maintenance",rollback_maintenance:"Firmware rollback",disabled:"Disabled",bench:"Bench"}}
+    uk:{diagnostics:"Діагностика",errorCodes:["","Тайм-аут","Помилка запису","Неповне передавання","Помилка перевірки","Скасовано","Не вдалося почати","Невідповідність зміщення або розміру","Файлова система зайнята","Помилка файлової системи"],manualTitle:"Режим обслуговування",manualHint:"Нагрівач і помпа вимкнені в ручному режимі, моніторинг продовжує працювати.",manualOn:"Увімкнути режим",manualOff:"Вийти з режиму",manualActive:"Активний",manualInactive:"Вимкнено",manualEnterConfirm:"Вимкнути нагрівач і помпу?",manualExitConfirm:"Вимкніть пролив і пару. Відновити керування нагрівачем і помпою?",manualRejected:"Запит відхилено",manualBrew:"Увімкнено пролив",manualSteam:"Увімкнено пару",manualOvertemp:"Спрацював захист від перегріву",exitMaintenance:"Вийти та перезапустити",exitConfirm:"Вимкніть пролив і пару. Перезапустити ESP32 та повернутися до роботи? Нагрівання може відновитися.",exitDone:"ESP32 перезапущено. Режим обслуговування вимкнено.",exitFailed:"Перезапуск не підтверджено",exitRejected:"Перезапуск відхилено. Перевірте перемикачі проливу та пари.",maintenance:"Увімкнути Arduino OTA",maintenanceHint:"Для Arduino OTA. Нагрівач і помпа вимкнені до перезапуску.",maintenanceConfirm:"Вимкніть пролив і пару. Увімкнути режим обслуговування для Arduino OTA? Для повернення до роботи потрібен перезапуск.",maintenanceActive:"Режим обслуговування активний. Можна завантажувати прошивку через Arduino IDE.",maintenanceFailed:"Не вдалося підтвердити режим обслуговування",rollback:"Відкотити прошивку",rollbackHint:"Попередній розділ може містити несумісну прошивку. Веб-файли та налаштування не відкочуються.",rollbackConfirm:"Вимкніть пролив і пару. Завантажити попередню прошивку? Веб-файли та налаштування залишаться поточними.",rollbackFailed:"Відкат не підтверджено",title:"Оновлення прошивки",running:"Активний розділ",next:"Розділ оновлення",space:"Доступний розмір",password:"Пароль OTA",file:"Файл прошивки (.bin)",md5:"MD5 файлу",hint:"Лише файл застосунку. Не використовуйте merged.bin або образ LittleFS. Оновлення вимикає нагрівач і помпу.",refresh:"Оновити стан",upload:"Оновити прошивку",confirm:"Перейти в режим обслуговування та оновити прошивку? Вимкніть пролив і пару.",sending:"Передавання",failed:"Помилка оновлення. Режим обслуговування може залишатися активним",reboot:"Запис підтверджено. Очікування перезапуску…",verified:"ESP32 завантажилася з нового розділу.",unknown:"Не вдалося підтвердити перезапуск. Перевірте Serial Monitor.",invalid:"Некоректний файл або розмір",states:{manual_monitoring:"Ручне обслуговування",normal:"Готово",rejected:"Відхилено",requested:"Очікування",web_maintenance:"Веб-обслуговування",maintenance:"Arduino OTA",asset_maintenance:"Обслуговування веб-файлів",rollback_maintenance:"Відкат прошивки",disabled:"Вимкнено",bench:"Стенд"}},
+    en:{diagnostics:"Diagnostics",errorCodes:["","Timeout","Write failed","Incomplete transfer","Validation failed","Aborted","Cannot begin","Offset or length mismatch","Filesystem busy","File I/O failed"],manualTitle:"Maintenance mode",manualHint:"Heater and pump are disabled in manual mode; monitoring remains active.",manualOn:"Enter maintenance",manualOff:"Exit maintenance",manualActive:"Active",manualInactive:"Off",manualEnterConfirm:"Disable heater and pump?",manualExitConfirm:"Release brew and steam switches. Resume heater and pump control?",manualRejected:"Request refused",manualBrew:"Brew switch active",manualSteam:"Steam switch active",manualOvertemp:"Boiler overtemperature protection active",exitMaintenance:"Exit and restart",exitConfirm:"Release brew and steam switches. Restart ESP32 and resume normal operation? Heating may resume.",exitDone:"ESP32 restarted. Maintenance mode is off.",exitFailed:"Restart not confirmed",exitRejected:"Restart refused. Check brew and steam switches.",maintenance:"Enable Arduino OTA",maintenanceHint:"For Arduino OTA. Heater and pump remain disabled until restart.",maintenanceConfirm:"Release brew and steam switches. Enter maintenance for Arduino OTA? A restart is required to resume operation.",maintenanceActive:"Maintenance mode active. Firmware can be uploaded from Arduino IDE.",maintenanceFailed:"Maintenance mode not confirmed",rollback:"Rollback firmware",rollbackHint:"The other partition may contain incompatible firmware. Web assets and settings are not rolled back.",rollbackConfirm:"Release brew and steam switches. Boot the previous firmware? Web assets and settings remain unchanged.",rollbackFailed:"Rollback not confirmed",title:"Firmware update",running:"Active partition",next:"Update partition",space:"Available space",password:"OTA password",file:"Firmware file (.bin)",md5:"File MD5",hint:"Application binary only. Do not use merged.bin or a LittleFS image. Updating disables the heater and pump.",refresh:"Refresh status",upload:"Update firmware",confirm:"Enter maintenance and update firmware? Release brew and steam switches.",sending:"Uploading",failed:"Update failed. Maintenance may still be active",reboot:"Write confirmed. Waiting for restart…",verified:"ESP32 booted from the new partition.",unknown:"Restart not confirmed. Check Serial Monitor.",invalid:"Invalid file or size",states:{manual_monitoring:"Manual maintenance",normal:"Ready",rejected:"Rejected",requested:"Pending",web_maintenance:"Web maintenance",maintenance:"Arduino OTA",asset_maintenance:"Web asset maintenance",rollback_maintenance:"Firmware rollback",disabled:"Disabled",bench:"Bench"}}
   };
   if($("otaForm")){
     let otaData=null,otaBusy=false;
     const ow=()=>otaWords[language];
     const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+    const recoveryMode=d=>["web_maintenance","asset_maintenance","rollback_maintenance"].includes(d?.state)&&d.webRecoveryApiVersion===1;
+    const recoveryReady=d=>recoveryMode(d)&&!d.webOtaActive&&!d.assetActive&&!d.webRestartPending&&d.webRecoveryExit!==1;
+    function diagnosticText(d,asset=false){
+      const code=Number(asset?d?.assetError:d?.webOtaError)||0;
+      if(!code)return "";
+      const received=asset?d.assetReceived:d.webOtaReceived,expected=asset?d.assetExpected:d.webOtaExpected;
+      return ow().diagnostics+": "+(ow().errorCodes[code]||code)+" ("+received+"/"+expected+" B"+(!asset&&d.webOtaUpdateError?", Update "+d.webOtaUpdateError:"")+")";
+    }
     function otaLabels(){
       document.querySelectorAll("[data-ota]").forEach(n=>n.textContent=ow()[n.dataset.ota]);
       $("otaState").textContent=otaData?(ow().states[otaData.state]||otaData.state):"—";
       $("otaUpload").disabled=otaBusy||!otaData||!otaData.ready||!["normal","rejected","web_maintenance"].includes(otaData.state);
       $("otaRefresh").disabled=otaBusy;
+      if($("otaRecoveryExit")){
+        $("otaRecoveryExit").hidden=!recoveryMode(otaData);
+        $("otaRecoveryExit").disabled=otaBusy||!recoveryReady(otaData);
+      }
+      if($("otaDiagnostics"))$("otaDiagnostics").textContent=diagnosticText(otaData);
+      if($("assetDiagnostics"))$("assetDiagnostics").textContent=diagnosticText(otaData,true);
       if($("manualForm")){
         const active=otaData?.state==="manual_monitoring";
         $("manualState").textContent=otaData?.manualApiVersion===1?(active?ow().manualActive:ow().manualInactive):"—";
@@ -893,6 +907,26 @@
       otaLabels();
     }
     $("otaRefresh").addEventListener("click",otaRefresh);
+    if($("otaRecoveryExit"))$("otaRecoveryExit").addEventListener("click",async()=>{
+      if(otaBusy||!recoveryReady(otaData))return;
+      if(!$("otaPassword").reportValidity()||!confirm(ow().exitConfirm))return;
+      const auth="Basic "+btoa(String.fromCharCode(...new TextEncoder().encode("ota:"+$("otaPassword").value)));
+      $("otaPassword").value="";
+      otaBusy=true;otaLabels();
+      try{
+        const r=await fetch("/api/system/ota/web-exit",{method:"POST",headers:{Authorization:auth},signal:AbortSignal.timeout(10000)});
+        if(r.status!==202)throw Error("HTTP "+r.status+" "+await r.text());
+        let verified=false;
+        for(let i=0;i<30;i++){
+          await sleep(1500);
+          let d;try{d=await otaRead();}catch(_){continue;}
+          if(d.state==="normal"){verified=true;break;}
+          if(d.webRecoveryExit===2)throw Error(ow().exitRejected);
+        }
+        $("otaResult").textContent=verified?ow().exitDone:ow().exitFailed;
+      }catch(e){$("otaResult").textContent=ow().exitFailed+" ("+e.message+")";}
+      finally{otaBusy=false;await otaRefresh();}
+    });
     if($("manualForm"))$("manualForm").addEventListener("submit",async e=>{
       e.preventDefault();
       if(otaBusy||otaData?.manualApiVersion!==1)return;
@@ -994,7 +1028,7 @@
         return r.text();
       };
       otaBusy=true;otaLabels();$("otaProgress").value=0;
-      let began=false,finishing=false;
+      let began=false,finishing=false,stage="maintenance";
       try{
         const initial=await otaRead(),old=initial.running;
         if(initial.apiVersion!==3)throw Error("OTA API version mismatch; update firmware first");
@@ -1004,20 +1038,21 @@
           for(let i=0;i<20;i++){await sleep(250);const d=await otaRead();if(d.state==="web_maintenance"){ready=true;break;}if(d.state==="rejected")throw Error(ow().states.rejected);if(d.state==="maintenance")throw Error("Wrong maintenance mode; restart ESP32");}
           if(!ready)throw Error("Maintenance timeout");
         }
-        const md5=assetMD5(new Uint8Array(await file.arrayBuffer()));
+        stage="MD5";const md5=assetMD5(new Uint8Array(await file.arrayBuffer()));
+        stage="begin";
         await post("begin?size="+file.size+"&md5="+md5);began=true;
-        const count=Number(await uploadBinary("/api/system/ota/stream",auth,file,(loaded,total)=>{
+        stage="stream";const count=Number(await uploadBinary("/api/system/ota/stream",auth,file,(loaded,total)=>{
           const percent=Math.min(99,Math.floor(100*loaded/total));$("otaProgress").value=percent;$("otaResult").textContent=ow().sending+" "+percent+"%";
         }));
         if(count!==file.size)throw Error("Invalid stream acknowledgement");
-        finishing=true;await post("finish");began=false;$("otaProgress").value=100;
+        stage="finish";finishing=true;await post("finish");began=false;$("otaProgress").value=100;
         $("otaResult").textContent=ow().reboot;
         let verified=false;
         for(let i=0;i<30;i++){await sleep(1500);try{const d=await otaRead();if(d.running!==old&&d.state==="normal"){verified=true;break;}}catch(_){}}
         $("otaResult").textContent=verified?ow().verified:ow().unknown;
       }catch(e){
         if(began&&!finishing)try{await post("abort");}catch(_){}
-        $("otaResult").textContent=ow().failed+" ("+e.message+")";
+        $("otaResult").textContent=ow().failed+" ("+stage+": "+e.message+")";
       }finally{otaBusy=false;await otaRefresh();}
     });
     document.querySelectorAll("[data-lang]").forEach(b=>b.addEventListener("click",otaLabels));
@@ -1059,24 +1094,24 @@
       const controls=Array.from($("assetForm").querySelectorAll("input,button"));controls.forEach(n=>n.disabled=true);
       const post=async(path,body)=>{const r=await fetch("/api/system/assets/"+path,{method:"POST",headers:{Authorization:auth},body,signal:AbortSignal.timeout(20000)});if(!r.ok)throw Error("HTTP "+r.status+" "+await r.text());return r.text();};
       const read=async()=>{const r=await fetch("/api/system/ota",{cache:"no-store",signal:AbortSignal.timeout(5000)});if(!r.ok)throw Error(r.status);return r.json();};
-      let begun=false,committed=0;
+      let begun=false,committed=0,stage="maintenance",currentAsset="";
       const total=files.reduce((sum,x)=>sum+x[2].size,0);
       $("assetProgress").value=0;
       try{
         let d=await read();if(d.assetApiVersion!==2)throw Error("Asset API version mismatch");
         if(d.state!=="asset_maintenance"){await post("maintenance");let ready=false;for(let i=0;i<20;i++){await pause(250);d=await read();if(d.state==="asset_maintenance"){ready=true;break;}if(d.state==="rejected")break;}if(!ready)throw Error("Maintenance unavailable");}
         for(const [key,name,file] of files){
-          const bytes=new Uint8Array(await file.arrayBuffer());
-          await post("begin?key="+key+"&size="+bytes.length+"&md5="+assetMD5(bytes));begun=true;
-          const count=Number(await uploadBinary("/api/system/assets/stream",auth,file,(loaded)=>{
+          currentAsset=name;stage="MD5";const bytes=new Uint8Array(await file.arrayBuffer());
+          stage="begin";await post("begin?key="+key+"&size="+bytes.length+"&md5="+assetMD5(bytes));begun=true;
+          stage="stream";const count=Number(await uploadBinary("/api/system/assets/stream",auth,file,(loaded)=>{
             $("assetProgress").value=Math.min(99,Math.floor(100*(committed+loaded)/total));$("assetResult").textContent=name+" "+$("assetProgress").value+"%";
           }));
           if(count!==bytes.length)throw Error("Invalid stream acknowledgement");
-          await post("finish");begun=false;committed+=bytes.length;
+          stage="finish";await post("finish");begun=false;committed+=bytes.length;
         }
-        $("assetProgress").value=100;await post("reboot");$("assetResult").textContent=aw().done;
+        stage="reboot";$("assetProgress").value=100;await post("reboot");$("assetResult").textContent=aw().done;
         for(let i=0;i<30;i++){await pause(1500);try{const d=await read();if(d.state==="normal"||d.state==="rejected"){location.reload();break;}}catch(_){}}
-      }catch(e){if(begun)try{await post("abort");}catch(_){}$("assetResult").textContent=aw().failed+" ("+e.message+")";}
+      }catch(e){if(begun)try{await post("abort");}catch(_){}$("assetResult").textContent=aw().failed+" ("+currentAsset+" "+stage+": "+e.message+")";}
       finally{controls.forEach(n=>n.disabled=false);}
     });
   }
