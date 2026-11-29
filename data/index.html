@@ -157,7 +157,6 @@
                 <div class="mqtt-fields">
                   <div><label for="otaPassword" data-ota="password">Пароль OTA</label><input id="otaPassword" type="password" autocomplete="new-password" required minlength="8"></div>
                   <div><label for="otaFile" data-ota="file">Файл прошивки (.bin)</label><input id="otaFile" type="file" accept=".bin" required></div>
-                  <div><label for="otaMd5" data-ota="md5">MD5 файлу</label><input id="otaMd5" required maxlength="32" pattern="[0-9a-fA-F]{32}" spellcheck="false"></div>
                 </div>
                 <p class="hint" data-ota="hint">Лише файл застосунку. Не використовуйте merged.bin або образ LittleFS. Оновлення вимикає нагрівач і помпу.</p>
                 <progress id="otaProgress" value="0" max="100" style="width:100%"></progress>
