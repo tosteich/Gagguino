@@ -154,7 +154,7 @@
                 <p class="hint" data-asset="hint">Архів проливів не змінюється. Оновлюйте лише довірені файли.</p>
                 <progress id="assetProgress" max="100" value="0" class="update-progress"></progress>
                 <div class="mqtt-actions"><button class="btn primary" type="submit" data-asset="upload">Оновити файли</button></div>
-                <p id="assetResult" class="muted" role="status"></p>
+                <p id="assetResult" class="muted" role="status"></p><p id="assetDiagnostics" class="muted" role="status"></p>
               </form>
             </article>
             <article class="card mqtt-card update-card" id="otaCard">
@@ -173,7 +173,7 @@
                 <div class="update-rollback"><button type="button" class="btn secondary" id="otaMaintenance" disabled data-ota="maintenance">Увімкнути Arduino OTA</button><button type="button" class="btn secondary" id="otaExitMaintenance" hidden disabled data-ota="exitMaintenance">Вийти та перезапустити</button><p class="hint" data-ota="maintenanceHint">Для Arduino OTA. Нагрівач і помпа вимкнені до перезапуску.</p></div>
                 <div class="update-rollback"><button type="button" class="btn danger" id="otaRollback" disabled data-ota="rollback">Відкотити прошивку</button>
                 <p class="hint" data-ota="rollbackHint">Попередній розділ може містити несумісну прошивку. Веб-файли та налаштування не відкочуються.</p></div>
-                <p id="otaResult" class="muted" role="status" aria-live="polite"></p>
+                <button type="button" class="btn secondary" id="otaRecoveryExit" hidden disabled data-ota="exitMaintenance">Вийти та перезапустити</button><p id="otaResult" class="muted" role="status" aria-live="polite"></p><p id="otaDiagnostics" class="muted" role="status"></p>
               </form>
             </article>
             <article class="card mqtt-card">
