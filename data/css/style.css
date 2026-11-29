@@ -579,3 +579,7 @@ footer{padding-top:14px;border-top:1px solid #2a3645}
 .localized-file:hover .file-button{background:#35465b}
 .localized-file input:focus-visible+.file-presentation{outline:2px solid var(--focus);outline-offset:2px}
 .localized-file input:disabled+.file-presentation{opacity:.48}
+
+.manual-indicator{color:var(--coffee);border-color:var(--coffee)}
+.manual-indicator[hidden]{display:none}
+#manualState.active{color:var(--coffee);border-color:var(--coffee)}
