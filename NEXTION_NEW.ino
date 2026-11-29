@@ -152,13 +152,19 @@ void recordBrewDiag(uint32_t value) {
   brewDiag[seq % BREW_DIAG_CAPACITY]={seq,ms,value,shot};
   portEXIT_CRITICAL(&brewDiagMux);
 }
+void runTimedStopWatch() {
+  const uint32_t started=micros();
+  stopWatch.run(ws,myNex);
+  const uint32_t elapsed=micros()-started;
+  if(elapsed>=5000u)recordBrewDiag((23u<<24)|(elapsed>0xffffffu?0xffffffu:elapsed));
+}
 String brewDiagCsv() {
   uint32_t end;
   portENTER_CRITICAL(&brewDiagMux); end=brewDiagNext; portEXIT_CRITICAL(&brewDiagMux);
   String out="seq,uptime_ms,event,value,shot_ms\n";
   if(!out.reserve(16384)) return "";
   const uint32_t start=end>BREW_DIAG_CAPACITY?end-BREW_DIAG_CAPACITY:0;
-  const char* names[]={"unknown","loop_gap_ms","gpio32_high","flow_active","lmt_fresh","overtemp_inhibit","pid_reset_lmt","startup_released","pid_reset_overtemp","gpio32_edges","gpio32_max_high_ms","gpio32_last_low_age_ms","nextion_listen_us","nextion_read_us","nextion_trigger","nextion_manual_target","nextion_request_timeout","nextion_invalid_number","nextion_request_sent","nextion_settings_deferred"};
+  const char* names[]={"unknown","loop_gap_ms","gpio32_high","flow_active","lmt_fresh","overtemp_inhibit","pid_reset_lmt","startup_released","pid_reset_overtemp","gpio32_edges","gpio32_max_high_ms","gpio32_last_low_age_ms","nextion_listen_us","nextion_read_us","nextion_trigger","nextion_manual_target","nextion_request_timeout","nextion_invalid_number","nextion_request_sent","nextion_settings_deferred","lmt_frame_rejected","lmt_sample_gap_us","flow_transition_us","stopwatch_us","lmt_pcnt_error","lmt_frame_unqualified"};
   for(uint32_t i=start;i<end;++i){
     BrewDiagEvent e;
     portENTER_CRITICAL(&brewDiagMux); e=brewDiag[i % BREW_DIAG_CAPACITY]; portEXIT_CRITICAL(&brewDiagMux);
@@ -300,7 +306,7 @@ void loop() {
       currentPressure=manometer.getPressure();
       publishedCurrentTemperature.store(currentTemperature);
       publishedCurrentPressure.store(currentPressure);
-      stopWatch.run(ws,myNex);
+      runTimedStopWatch();
     }
     const bool fresh=temperatureGuard.fresh(millis());
     haPublishSnapshot(fresh && currentTemperature>0 && currentTemperature<145 ? currentTemperature : NAN,
@@ -622,7 +628,7 @@ void updateVariablesFromSensorsData() {
       shadowBoilerPower = -1;
     }
     boiler.setHeatPower(heatPower);
-    stopWatch.run(ws, myNex);
+    runTimedStopWatch();
   }
 }
 
