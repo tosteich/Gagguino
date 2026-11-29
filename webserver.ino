@@ -286,7 +286,16 @@ void initWebFiles() {
   }
 }
 
+String brewDiagCsv();
 void initWebServerControllers() {
+  server.on("/api/brew-diag.csv", HTTP_GET, [](AsyncWebServerRequest* request) {
+    String csv=brewDiagCsv();
+    if(!csv.length()){request->send(503);return;}
+    auto* response=request->beginResponse(200,"text/csv",csv);
+    response->addHeader("Cache-Control","no-store");
+    response->addHeader("Content-Disposition","attachment; filename=gagguino-brew-diag.csv");
+    request->send(response);
+  });
   server.on("/api/system/ota", HTTP_GET, [](AsyncWebServerRequest *request) {
     const esp_partition_t* running = esp_ota_get_running_partition();
     const esp_partition_t* next = esp_ota_get_next_update_partition(nullptr);
