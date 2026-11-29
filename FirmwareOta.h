@@ -34,9 +34,11 @@ struct WebOtaGuard {
   ~WebOtaGuard() { if (locked) webOtaLock.clear(); }
 };
 static size_t webOtaSize = 0, webOtaWritten = 0;
-static uint32_t webOtaLast = 0;
+static std::atomic<uint32_t> webOtaLast{0};
+static std::atomic<bool> webOtaActive{false};
 inline void webOtaAbort() {
   Update.abort();
+  webOtaActive.store(false);
   webOtaSize = webOtaWritten = 0;
 }
 inline void webOtaPoll() {
@@ -44,9 +46,13 @@ inline void webOtaPoll() {
     ESP.restart();
     return;
   }
+  if (!webOtaActive.load() || (uint32_t)(millis()-webOtaLast.load())<=30000) return;
   WebOtaGuard guard;
   if (guard.locked && webOtaSize && !webOtaReboot.load() &&
-      (uint32_t)(millis()-webOtaLast)>30000) webOtaAbort();
+      (uint32_t)(millis()-webOtaLast.load())>30000) {
+    Serial.println("Web OTA: transfer timeout");
+    webOtaAbort();
+  }
 }
 #endif
 #include <WiFi.h>
