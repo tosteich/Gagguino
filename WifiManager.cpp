@@ -15,6 +15,7 @@
 namespace {
 struct Credentials { char ssid[33]; char password[65]; };
 Credentials saved{};
+bool migrationPending=false;
 QueueHandle_t commands=nullptr;
 std::atomic<bool> apActive{false}, busy{false}, workerReady{false};
 std::atomic_flag networkLock=ATOMIC_FLAG_INIT;
@@ -68,13 +69,15 @@ bool persist(const Credentials& c) {
 void load() {
   Preferences prefs;
   if(prefs.begin("gagguino-wifi",true)){
-    if(prefs.getBytesLength("config")==sizeof(saved))
-      prefs.getBytes("config",&saved,sizeof(saved));
+    if(prefs.getBytesLength("config")==sizeof(saved)){
+      if(prefs.getBytes("config",&saved,sizeof(saved))!=sizeof(saved))saved={};
+    }
     else {
       String s=prefs.getString("ssid",""),p=prefs.getString("password","");
       if(s.length()<=32 && p.length()<=64){
         s.toCharArray(saved.ssid,sizeof(saved.ssid));
         p.toCharArray(saved.password,sizeof(saved.password));
+        migrationPending=valid(saved);
       }
     }
     prefs.end();
@@ -87,6 +90,8 @@ void load() {
     memcpy(saved.ssid,cfg.sta.ssid,32);
     memcpy(saved.password,cfg.sta.password,64);
     if(!valid(saved))saved={};
+    migrationPending=valid(saved);
+    memset(&cfg,0,sizeof(cfg));
   }
 }
 bool startAP(){
@@ -134,10 +139,13 @@ void networkWorker(void*){
       default: break;
     }
   });
-  WiFi.persistent(false);
+  // Initialize the driver before reading its existing flash configuration.
   WiFi.mode(WIFI_STA);
   WiFi.setAutoReconnect(false);
   load();
+  WiFi.persistent(false);
+  // Explicitly select RAM storage even when STA was already initialized.
+  esp_wifi_set_storage(WIFI_STORAGE_RAM);
   connect(saved);
   uint32_t offlineSince=millis(),lastAttempt=offlineSince,completedAt=0;
   uint32_t candidateQueuedAt=0;
@@ -196,23 +204,32 @@ void networkWorker(void*){
          ipEvents.load()!=ipBaseline && WiFi.SSID()==candidate.ssid &&
          WiFi.localIP()!=IPAddress(0,0,0,0)){
         if(persist(candidate)){
-          saved=candidate;result.store(2);grace=true;completedAt=now;
+          saved=candidate;migrationPending=false;result.store(2);grace=true;completedAt=now;
         }else{
           result.store(4);grace=true;completedAt=now;connect(saved);connected=false;lastAttempt=millis();
         }
         testing=false;waitingDisconnect=false;busy.store(false);
         memset(&candidate,0,sizeof(candidate));
       }else if(uint32_t(millis()-lastAttempt)>=(waitingDisconnect?5000UL:30000UL)){
-        result.store(3);grace=true;completedAt=now;testing=false;waitingDisconnect=false;busy.store(false);
+        result.store(3);grace=true;completedAt=now;testing=false;waitingDisconnect=false;
         memset(&candidate,0,sizeof(candidate));
         connect(saved);connected=false;lastAttempt=millis();offlineSince=lastAttempt;
+        busy.store(false);
       }
     }
     if(!testing){
       if(connected){
-        if(!wasConnected){Serial.print("WiFi: connected IP=");Serial.println(WiFi.localIP());
+        if(!wasConnected){
+          if(migrationPending && stationHasIp.load() && WiFi.SSID()==saved.ssid){
+            WifiNetworkGuard guard;
+            if(guard.locked && !busy.load() && wifiUserOperationsAllowed()){
+              migrationPending=!persist(saved);
+              Serial.println(migrationPending?"WiFi: migration storage failed":"WiFi: migrated existing credentials");
+            }
+          }
+          Serial.print("WiFi: connected IP=");Serial.println(WiFi.localIP());
           configTime(0,0,"pool.ntp.org","time.google.com");}
-        if(apActive.load() && !busy.load() && !scanning && (!grace || uint32_t(now-completedAt)>=15000)){
+        if(apActive.load() && !busy.load() && !scanning && (!grace || uint32_t(now-completedAt)>=60000)){
           WifiNetworkGuard guard;
           if(guard.locked && !busy.load() && wifiUserOperationsAllowed())stopAP();
         }
@@ -244,8 +261,8 @@ bool authorized(AsyncWebServerRequest* r){
 const char portal[] PROGMEM=R"HTML(<!doctype html><html lang="uk"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Gagguino Wi-Fi</title><style>body{background:#16191e;color:#eee;font:16px system-ui;max-width:420px;margin:24px auto;padding:20px}input,button,select{box-sizing:border-box;width:100%;padding:12px;margin:8px 0;border-radius:8px;border:1px solid #777;background:#252a31;color:#eee}button{background:#a87351}button:disabled{opacity:.55}small{color:#bbb}header{display:flex;align-items:center;justify-content:space-between}header select{width:auto}</style></head><body><header><h1>Gagguino Wi-Fi</h1><select id="lang" aria-label="Language"><option value="uk">UK</option><option value="en">EN</option></select></header><form id="f"><label><span id="la"></span><input id="a" type="password" required autocomplete="off"></label><button type="button" id="scan"></button><select id="net" hidden></select><label><span id="ls"></span><input id="s" required maxlength="32"></label><label><span id="lp"></span><input id="p" type="password" maxlength="64"></label><button id="save"></button></form><p id="status" role="status"></p><small id="hint"></small><script>
 const el=id=>document.getElementById(id);
 const words={
-uk:{la:"Пароль OTA",ls:"Назва мережі (SSID)",lp:"Пароль мережі",scan:"Сканувати мережі",save:"Підключити та зберегти",hint:"Залишайтеся в мережі налаштування. Після успішного збереження точка доступу вимкнеться через 15 секунд.",scanning:"Сканування...",choose:"Оберіть мережу або введіть SSID вручну",none:"Мережі не знайдено. Введіть SSID вручну.",testing:"Перевірка підключення...",saved:"Збережено. Підключіться до домашньої мережі. IP: ",failed:"Не вдалося підключитися або зберегти. Попередні налаштування збережено.",auth:"Неправильний пароль OTA",busy:"Інша операція триває",invalid:"Некоректні налаштування",error:"Помилка мережі або тайм-аут",scanError:"Не вдалося сканувати мережі"},
-en:{la:"OTA password",ls:"Network name (SSID)",lp:"Network password",scan:"Scan networks",save:"Connect and save",hint:"Stay connected to the setup network. A successful save closes it after 15 seconds.",scanning:"Scanning...",choose:"Select a network or enter SSID manually",none:"No networks found. Enter SSID manually.",testing:"Testing connection...",saved:"Saved. Connect to your home network. IP: ",failed:"Connection or storage failed. Previous settings retained.",auth:"Incorrect OTA password",busy:"Another operation is active",invalid:"Invalid settings",error:"Network error or timeout",scanError:"Network scan failed"}};
+uk:{la:"Пароль OTA",ls:"Назва мережі (SSID)",lp:"Пароль мережі",scan:"Сканувати мережі",save:"Підключити та зберегти",hint:"Залишайтеся в мережі налаштування. Після успішного збереження точка доступу вимкнеться через 60 секунд.",scanning:"Сканування...",choose:"Оберіть мережу або введіть SSID вручну",none:"Мережі не знайдено. Введіть SSID вручну.",testing:"Перевірка підключення...",saved:"Збережено. Підключіться до домашньої мережі. IP: ",failed:"Не вдалося підключитися або зберегти. Попередні налаштування збережено.",auth:"Неправильний пароль OTA",busy:"Інша операція триває",invalid:"Некоректні налаштування",error:"Помилка мережі або тайм-аут",scanError:"Не вдалося сканувати мережі"},
+en:{la:"OTA password",ls:"Network name (SSID)",lp:"Network password",scan:"Scan networks",save:"Connect and save",hint:"Stay connected to the setup network. A successful save closes it after 60 seconds.",scanning:"Scanning...",choose:"Select a network or enter SSID manually",none:"No networks found. Enter SSID manually.",testing:"Testing connection...",saved:"Saved. Connect to your home network. IP: ",failed:"Connection or storage failed. Previous settings retained.",auth:"Incorrect OTA password",busy:"Another operation is active",invalid:"Invalid settings",error:"Network error or timeout",scanError:"Network scan failed"}};
 let language="uk",networks=[],running=false,statusKey="",statusExtra="";
 const w=()=>words[language];
 function status(k,extra=""){statusKey=k;statusExtra=extra;el("status").textContent=w()[k]+extra;}
@@ -261,7 +278,7 @@ el("scan").onclick=async()=>{if(running)return;const auth=credentials();if(!auth
 el("f").onsubmit=async e=>{e.preventDefault();if(running)return;const auth=credentials();if(!auth)return;lock(true);try{
 await request("/api/wifi/setup",auth,{method:"POST",body:new URLSearchParams({ssid:el("s").value,password:el("p").value})});
 el("p").value="";status("testing");
-for(let i=0;i<40;i++){await pause(1000);const d=await (await request("/api/wifi/setup",auth)).json();if(d.result===2){status("saved",d.ip);el("a").value="";return;}if(d.result===3||d.result===4){status("failed");return;}}throw Error("error");
+for(const deadline=Date.now()+50000;Date.now()<deadline;){await pause(1000);let d;try{d=await (await request("/api/wifi/setup",auth)).json();}catch(e){if(e.message==="auth")throw e;continue;}if(d.result===2){status("saved",d.ip);el("a").value="";return;}if(d.result===3||d.result===4){status("failed");return;}}throw Error("error");
 }catch(e){status(words[language][e.message]?e.message:"error");}finally{lock(false);}};
 translate();
 </script></body></html>)HTML";
