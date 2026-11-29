@@ -74,7 +74,6 @@ boolean isBrewEnabled = true;
 boolean isSteaming = false;
 boolean isManual = false;
 int manualPressure=0;
-volatile bool timeToCheckCounter = false;
 bool flowButtonIsPressed = false;
 boolean lcdPauseButtonPressed = false;
 int declineMatrix[60];
@@ -138,6 +137,47 @@ AsyncWebSocket ws("/ws");
 
 StopWatch stopWatch;
 ShotArchive shotArchive;
+
+// Diagnostic ring, loop-owned writer; reader copies one bounded record at a time.
+// No flash writes, serial output, or blocking network operations in control.
+struct BrewDiagEvent { uint32_t seq, ms, value, shot; };
+static constexpr unsigned BREW_DIAG_CAPACITY=256;
+static BrewDiagEvent brewDiag[BREW_DIAG_CAPACITY]{};
+static uint32_t brewDiagNext=0;
+static portMUX_TYPE brewDiagMux=portMUX_INITIALIZER_UNLOCKED;
+void recordBrewDiag(uint32_t value) {
+  const uint32_t ms=millis(), shot=stopWatch.getTimerTime();
+  portENTER_CRITICAL(&brewDiagMux);
+  const uint32_t seq=brewDiagNext++;
+  brewDiag[seq % BREW_DIAG_CAPACITY]={seq,ms,value,shot};
+  portEXIT_CRITICAL(&brewDiagMux);
+}
+void runTimedStopWatch() {
+  const uint32_t started=micros();
+  stopWatch.run(ws,myNex);
+  const uint32_t elapsed=micros()-started;
+  if(elapsed>=5000u)recordBrewDiag((23u<<24)|(elapsed>0xffffffu?0xffffffu:elapsed));
+}
+String brewDiagCsv() {
+  uint32_t end;
+  portENTER_CRITICAL(&brewDiagMux); end=brewDiagNext; portEXIT_CRITICAL(&brewDiagMux);
+  String out="seq,uptime_ms,event,value,shot_ms\n";
+  if(!out.reserve(16384)) return "";
+  const uint32_t start=end>BREW_DIAG_CAPACITY?end-BREW_DIAG_CAPACITY:0;
+  const char* names[]={"unknown","loop_gap_ms","gpio32_high","flow_active","lmt_fresh","overtemp_inhibit","pid_reset_lmt","startup_released","pid_reset_overtemp","gpio32_edges","gpio32_max_high_ms","gpio32_last_low_age_ms","nextion_listen_us","nextion_read_us","nextion_trigger","nextion_manual_target","nextion_request_timeout","nextion_invalid_number","nextion_request_sent","nextion_settings_deferred","lmt_frame_rejected","lmt_sample_gap_us","flow_transition_us","stopwatch_us","lmt_pcnt_error","lmt_frame_unqualified","lmt_frame_internal","lmt_sampler_discard","lmt_queue_overflow","lmt_stale_frame"};
+  for(uint32_t i=start;i<end;++i){
+    BrewDiagEvent e;
+    portENTER_CRITICAL(&brewDiagMux); e=brewDiag[i % BREW_DIAG_CAPACITY]; portEXIT_CRITICAL(&brewDiagMux);
+    if(e.seq!=i)continue;
+    const unsigned kind=e.value>>24;
+    char line[100];
+    snprintf(line,sizeof(line),"%lu,%lu,%s,%lu,%lu\n",(unsigned long)e.seq,(unsigned long)e.ms,
+      kind<sizeof(names)/sizeof(names[0])?names[kind]:"unknown",(unsigned long)(e.value&0xffffff),(unsigned long)e.shot);
+    out+=line;
+  }
+  return out;
+}
+
 // Diagnostic only: no flash I/O or actuator changes.
 ThermalTraceCore thermalTrace;
 SemaphoreHandle_t thermalTraceMutex = nullptr;
@@ -256,7 +296,7 @@ void loop() {
     pumpPower=0; heatPower=0; boiler.setHeatPower(0);
     pendingWebReboot.store(false);
     applyPendingWebSettings();
-    myNex.NextionListen();
+    pollNextionInput();
     ws.cleanupClients();
     stopWatch.setWsClients((byte)min(wsClients.load(),255u));
     checkThermoPulsesCounter();
@@ -266,7 +306,7 @@ void loop() {
       currentPressure=manometer.getPressure();
       publishedCurrentTemperature.store(currentTemperature);
       publishedCurrentPressure.store(currentPressure);
-      stopWatch.run(ws,myNex);
+      runTimedStopWatch();
     }
     const bool fresh=temperatureGuard.fresh(millis());
     haPublishSnapshot(fresh && currentTemperature>0 && currentTemperature<145 ? currentTemperature : NAN,
@@ -353,6 +393,7 @@ void loop() {
       startupReleaseSince=now;
     } else if ((uint32_t)(now-startupReleaseSince)>=150) {
       startupInterlock.store(false);
+      recordBrewDiag(7u<<24);
       Serial.println("Startup interlock: switches released; normal control enabled");
     }
     if(startupInterlock.load()) {
@@ -379,6 +420,7 @@ void loop() {
   loopTimingStats.begin(loopStartedUs, loopStartedMs);
   if (hasPreviousLoopStart) {
     const uint32_t gapMs = (uint32_t)(loopStartedMs - previousLoopStartedMs);
+    if(gapMs>=50) recordBrewDiag((1u<<24)|(gapMs>0xffffffu?0xffffffu:gapMs));
     // Report a long scheduling/blocking delay, no more than once per 10s.
     if (gapMs >= 1000 && (uint32_t)(loopStartedMs - lastLoopGapWarningMs) >= 10000) {
       Serial.printf("WARNING: main loop gap %lu ms; heater supervision delayed\n",
@@ -403,7 +445,7 @@ void loop() {
 #endif
   // Apply queued HTTP updates on the same task as PID calculations.
   applyPendingWebSettings();
-  myNex.NextionListen();
+  pollNextionInput();
 
   ws.cleanupClients();
   // StopWatch is owned by loop(), never written from AsyncTCP callbacks.
@@ -486,8 +528,11 @@ void loop() {
 
   // Loss of qualified LMT01 data must disable heat between sensor updates.
   const bool temperatureFresh = temperatureGuard.fresh(millis());
+  static int lastFresh=-1;
+  if(lastFresh!=(int)temperatureFresh){lastFresh=temperatureFresh;recordBrewDiag((4u<<24)|uint32_t(temperatureFresh));}
   if (!temperatureFresh) {
     if (boilerPidSensorWasFresh) {
+      recordBrewDiag(6u<<24);
       boilerPid.resetState();
     }
     boilerPidSensorWasFresh = false;
@@ -500,7 +545,10 @@ void loop() {
   }
 #ifdef GAGGUINO_EXPERIMENTAL_BOILER_PID
   // Never allow queued/new PID commands to re-enable heat after trip.
-  if (experimentalBoilerOvertemp.heatInhibited()) {
+  static int lastInhibit=-1;
+  const bool inhibit=experimentalBoilerOvertemp.heatInhibited();
+  if(lastInhibit!=(int)inhibit){lastInhibit=inhibit;recordBrewDiag((5u<<24)|uint32_t(inhibit));}
+  if (inhibit) {
     heatPower = 0;
     boiler.setHeatPower(0);
   }
@@ -580,7 +628,7 @@ void updateVariablesFromSensorsData() {
       shadowBoilerPower = -1;
     }
     boiler.setHeatPower(heatPower);
-    stopWatch.run(ws, myNex);
+    runTimedStopWatch();
   }
 }
 
@@ -700,38 +748,178 @@ void managePumpPidSetPoint(uint32_t flowTime)
   pumpPid.setSetPoint(pressureProfileSetpoint(profile, flowTime));
 }
 
+// Single UART2 RX owner. Existing HMI sends #, length, P/T, id.
+// Numeric replies: 0x71, four little-endian bytes, three 0xff bytes.
+// A timed-out request stays quarantined until its reply arrives or reboot.
+// Never let an untagged late numeric reply become a different request.
+static bool nexManualQueued=false, nexEnterQueued=false, nexSettingsQueued=false;
+static bool nexPending=false, nexExpired=false, nexPendingEnter=false;
+static uint32_t nexSentMs=0, nexSentUs=0;
+static uint8_t nexFrame[8], nexUsed=0, nexExpected=0;
+static uint32_t nexLastByteMs=0;
+static bool nexSkipText=false;
+static uint8_t nexEndBytes=0, nexCustomRemaining=0;
+static bool nexSettingsActive=false;
+static unsigned nexSettingsIndex=0;
+static int nexSettingsValues[sizeof(settings)/sizeof(settings[0])];
+static bool nexPendingSettings=false;
+
 void trigger0() {
-  loadSettingsFromNex();
-  updatePreferenses();
-  updateBoilerPidSettings();
-  updatePumpPidSettings();
-  initDeclineMatrix();
-  publishWebSettings();
+  nexSettingsQueued=true;
 }
-
 void trigger1() {
-   updateManualPressure();
+  recordBrewDiag((14u<<24)|1u);
+  if(stopWatch.getIsFlow() && (isManual || nexEnterQueued || nexPendingEnter))
+    nexManualQueued=true;
 }
-
 void trigger12() {
-   isBrewEnabled = !isBrewEnabled;
-   Serial.printf("BREW_MODE pid=%u (Nextion trigger12)\n",
-                 (unsigned int)isBrewEnabled);
-   // Do not carry pressure PID integral/derivative state across
-   // controlled/unregulated mode changes.
-   pumpPid.resetState();
-   pumpPressureWasValid = false;
+  isBrewEnabled = !isBrewEnabled;
+  pumpPid.resetState();
+  pumpPressureWasValid = false;
 }
-
 void trigger13() {
-   if (!isManual) {
-     pumpPid.resetState();
-     pumpPressureWasValid = false;
-   }
-   isManual = true;
-   updateManualPressure();
+  recordBrewDiag((14u<<24)|13u);
+  if(!stopWatch.getIsFlow())return;
+  nexEnterQueued=true;
+  nexManualQueued=true;
 }
 
-void updateManualPressure() {
-   manualPressure = manualPressureTenthsFromNextion(myNex.readNumber("manualPressure"));  
+void cancelNextionManualRequest() {
+  nexManualQueued=false;
+  nexEnterQueued=false;
+  // The old reply must still be consumed, but never applied to a new shot.
+  if(nexPending && !nexPendingSettings)nexExpired=true;
+  nexPendingEnter=false;
+}
+
+void handleNextionNumber(uint32_t raw) {
+  if(!nexPending)return;
+  const bool expired=nexExpired, enter=nexPendingEnter, settingRead=nexPendingSettings;
+  const uint32_t elapsed=micros()-nexSentUs;
+  nexPending=false;nexExpired=false;nexPendingEnter=false;nexPendingSettings=false;
+  recordBrewDiag((13u<<24)|(elapsed>0xffffffu?0xffffffu:elapsed));
+  if(expired)return;
+  if(settingRead){
+    if(!nexSettingsActive || stopWatch.getIsFlow() || raw>0x7fffffffu || raw==777777u){
+      nexSettingsActive=false;
+      recordBrewDiag(17u<<24);
+      return;
+    }
+    nexSettingsValues[nexSettingsIndex]=sanitizeBoilerSetting(nexSettingsIndex,(int)raw);
+    ++nexSettingsIndex;
+    return;
+  }
+  if(!stopWatch.getIsFlow())return;
+  if(raw>24u){
+    recordBrewDiag((17u<<24)|(raw>0xffffffu?0xffffffu:raw));
+    return;
+  }
+  if(enter && !isManual){
+    pumpPid.resetState();
+    pumpPressureWasValid=false;
+    isManual=true;
+  }
+  if(isManual){
+    manualPressure=manualPressureTenthsFromNextion(raw);
+    recordBrewDiag((15u<<24)|uint32_t(manualPressure));
+  }
+}
+
+void pollNextionInput() {
+  const uint32_t now=millis();
+  if(nexPending && !nexExpired && now-nexSentMs>=400u){
+    nexExpired=true;
+    nexPendingEnter=false;
+    nexSettingsActive=false;
+    nexManualQueued=false;
+    nexEnterQueued=false;
+    recordBrewDiag(16u<<24);
+  }
+  // Partial frames cannot hold up control. Discard a truncated frame after 50ms.
+  if((nexUsed || nexCustomRemaining || nexSkipText) && now-nexLastByteMs>=50u){
+    nexUsed=0;nexExpected=0;nexCustomRemaining=0;nexSkipText=false;nexEndBytes=0;
+  }
+  for(unsigned count=0;count<64 && Serial2.available()>0;++count){
+    const int b=Serial2.read();
+    if(b<0)break;
+    const uint8_t v=(uint8_t)b;
+    nexLastByteMs=millis();
+    if(nexSkipText){
+      nexEndBytes=v==0xff?nexEndBytes+1:0;
+      if(nexEndBytes==3){nexSkipText=false;nexEndBytes=0;}
+      continue;
+    }
+    if(nexCustomRemaining){--nexCustomRemaining;continue;}
+    if(!nexUsed){
+      nexFrame[0]=v;
+      if(v==0x23){nexUsed=1;nexExpected=4;}
+      else if(v==0x71){nexUsed=1;nexExpected=8;}
+      else if(v==0x65){nexUsed=1;nexExpected=7;}
+      else if(v==0x66){nexUsed=1;nexExpected=5;}
+      else if(v==0x67 || v==0x68){nexUsed=1;nexExpected=9;}
+      else if(v==0x70){nexSkipText=true;nexEndBytes=0;}
+      // Standard status packets have no payload containing custom markers.
+      continue;
+    }
+    if(nexUsed==1 && nexFrame[0]==0x23 && v!=2){
+      nexUsed=0;nexExpected=0;nexCustomRemaining=v;
+      continue;
+    }
+    // Touch-coordinate packets have nine bytes; only their boundary matters.
+    if(nexUsed<sizeof(nexFrame))nexFrame[nexUsed]=v;
+    ++nexUsed;
+    if(nexUsed<nexExpected)continue;
+    const uint8_t type=nexFrame[0];
+    nexUsed=0;nexExpected=0;
+    if(type==0x23){
+      const uint8_t group=nexFrame[2], id=nexFrame[3];
+      if(group=='P'){
+        myNex.lastCurrentPageId=myNex.currentPageId;
+        myNex.currentPageId=id;
+      }else if(group=='T'){
+        switch(id){case 0:trigger0();break;case 1:trigger1();break;
+                   case 12:trigger12();break;case 13:trigger13();break;}
+      }
+    }else if(type==0x71 && nexFrame[5]==0xff && nexFrame[6]==0xff && nexFrame[7]==0xff){
+      const uint32_t raw=uint32_t(nexFrame[1])|(uint32_t(nexFrame[2])<<8)|
+                         (uint32_t(nexFrame[3])<<16)|(uint32_t(nexFrame[4])<<24);
+      handleNextionNumber(raw);
+    }
+  }
+  if(stopWatch.getIsFlow()){
+    if(nexSettingsActive){
+      nexSettingsActive=false;
+      if(nexPendingSettings)nexExpired=true;
+      nexSettingsQueued=true;
+    }
+  }else{
+    cancelNextionManualRequest();
+    if(nexSettingsQueued && !nexPending){
+      nexSettingsQueued=false;nexSettingsActive=true;nexSettingsIndex=0;
+    }
+    if(nexSettingsActive && nexSettingsIndex==sizeof(settings)/sizeof(settings[0]) && !nexPending){
+      nexSettingsActive=false;
+      for(unsigned i=0;i<sizeof(settings)/sizeof(settings[0]);++i)settings[i].value=nexSettingsValues[i];
+      updatePreferenses();
+      updateBoilerPidSettings();
+      updatePumpPidSettings();
+      initDeclineMatrix();
+      publishWebSettings();
+    }
+  }
+  if(nexPending || nexUsed || nexCustomRemaining || nexSkipText || Serial2.available()>0)return;
+  const bool manual=nexManualQueued && stopWatch.getIsFlow();
+  if(!manual && !nexSettingsActive)return;
+  const char* key=manual?"manualPressure":settings[nexSettingsIndex].key;
+  char command[48];
+  const int len=snprintf(command,sizeof(command),"get %s",key);
+  if(len<=0 || len+3>(int)sizeof(command))return;
+  if(Serial2.availableForWrite()<len+3)return;
+  command[len]=command[len+1]=command[len+2]=(char)0xff;
+  nexPending=true;nexExpired=false;nexPendingSettings=!manual;
+  nexPendingEnter=manual && nexEnterQueued;
+  if(manual){nexManualQueued=false;nexEnterQueued=false;}
+  nexSentMs=millis();nexSentUs=micros();
+  Serial2.write((const uint8_t*)command,len+3);
+  recordBrewDiag((18u<<24)|(manual?1u:2u));
 }
