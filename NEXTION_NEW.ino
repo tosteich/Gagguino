@@ -24,6 +24,7 @@
 #include <freertos/semphr.h>
 #include "UsbWebAssetUpdater.h"
 #include "HomeAssistant.h"
+#include "WifiManager.h"
 #include "FirmwareOta.h"
 #include "WebAssetOta.h"
 static bool otaPartitionsReady = false;
