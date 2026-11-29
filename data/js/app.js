@@ -820,6 +820,10 @@
   setInterval(()=>{if(currentPage()==="system")mqttRefresh();},5000);
   mqttLabels();if(currentPage()==="system")mqttRefresh();
   // Stream a single binary HTTP body, with browser-side progress.
+  function otaHttpError(status,detail=""){
+    if(status===401)return Error(language==="uk"?"Неправильний пароль OTA":"Incorrect OTA password");
+    return Error("HTTP "+status+(detail?" "+detail:""));
+  }
   function uploadBinary(path,auth,file,onProgress){
     return new Promise((resolve,reject)=>{
       const xhr=new XMLHttpRequest();
@@ -828,7 +832,7 @@
       xhr.setRequestHeader("Content-Type","application/octet-stream");
       xhr.timeout=300000;
       xhr.upload.onprogress=e=>{if(e.lengthComputable)onProgress(e.loaded,e.total);};
-      xhr.onload=()=>{if(xhr.status>=200&&xhr.status<300)resolve(xhr.responseText);else reject(Error("HTTP "+xhr.status+" "+xhr.responseText));};
+      xhr.onload=()=>{if(xhr.status>=200&&xhr.status<300)resolve(xhr.responseText);else reject(otaHttpError(xhr.status,xhr.responseText));};
       xhr.onerror=()=>reject(Error("Binary stream network error"));
       xhr.ontimeout=()=>reject(Error("Binary stream timeout"));
       xhr.onabort=()=>reject(Error("Binary stream aborted"));
@@ -897,7 +901,7 @@
     }
     async function otaRead(){
       const r=await fetch("/api/system/ota",{cache:"no-store",signal:AbortSignal.timeout(5000)});
-      if(!r.ok)throw Error("HTTP "+r.status);
+      if(!r.ok)throw otaHttpError(r.status);
       return r.json();
     }
     async function otaRefresh(){
@@ -915,7 +919,7 @@
       otaBusy=true;otaLabels();
       try{
         const r=await fetch("/api/system/ota/web-exit",{method:"POST",headers:{Authorization:auth},signal:AbortSignal.timeout(10000)});
-        if(r.status!==202)throw Error("HTTP "+r.status+" "+await r.text());
+        if(r.status!==202)throw otaHttpError(r.status,await r.text());
         let verified=false;
         for(let i=0;i<30;i++){
           await sleep(1500);
@@ -937,7 +941,7 @@
       otaBusy=true;otaLabels();
       try{
         const r=await fetch("/api/system/ota/manual-"+(active?"exit":"enter"),{method:"POST",headers:{Authorization:auth},signal:AbortSignal.timeout(10000)});
-        if(r.status!==202)throw Error("HTTP "+r.status);
+        if(r.status!==202)throw otaHttpError(r.status);
         let ok=false,reason=0;
         for(let i=0;i<20;i++){
           await sleep(250);
@@ -958,7 +962,7 @@
       otaBusy=true;otaLabels();
       try{
         const r=await fetch("/api/system/ota/maintenance",{method:"POST",headers:{Authorization:auth},signal:AbortSignal.timeout(10000)});
-        if(r.status!==202)throw Error("HTTP "+r.status);
+        if(r.status!==202)throw otaHttpError(r.status);
         let active=false;
         for(let i=0;i<20;i++){
           await sleep(250);
@@ -978,7 +982,7 @@
       otaBusy=true;otaLabels();
       try{
         const r=await fetch("/api/system/ota/exit-maintenance",{method:"POST",headers:{Authorization:auth},signal:AbortSignal.timeout(10000)});
-        if(r.status!==202)throw Error("HTTP "+r.status);
+        if(r.status!==202)throw otaHttpError(r.status);
         let verified=false;
         for(let i=0;i<30;i++){
           await sleep(1500);
@@ -999,7 +1003,7 @@
       otaBusy=true;otaLabels();$("otaProgress").value=0;
       try{
         const r=await fetch("/api/system/ota/rollback",{method:"POST",headers:{Authorization:auth},signal:AbortSignal.timeout(10000)});
-        if(r.status!==202)throw Error("HTTP "+r.status);
+        if(r.status!==202)throw otaHttpError(r.status);
         $("otaResult").textContent=ow().reboot;
         let verified=false;
         for(let i=0;i<30;i++){
@@ -1024,7 +1028,7 @@
       $("otaPassword").value="";
       const post=async(path,body)=>{
         const r=await fetch("/api/system/ota/"+path,{method:"POST",headers:{Authorization:auth},body,cache:"no-store",signal:AbortSignal.timeout(20000)});
-        if(!r.ok)throw Error("HTTP "+r.status+" "+await r.text());
+        if(!r.ok)throw otaHttpError(r.status,await r.text());
         return r.text();
       };
       otaBusy=true;otaLabels();$("otaProgress").value=0;
@@ -1092,7 +1096,7 @@
       const auth="Basic "+btoa(String.fromCharCode(...new TextEncoder().encode("ota:"+$("assetPassword").value)));
       $("assetPassword").value="";
       const controls=Array.from($("assetForm").querySelectorAll("input,button"));controls.forEach(n=>n.disabled=true);
-      const post=async(path,body)=>{const r=await fetch("/api/system/assets/"+path,{method:"POST",headers:{Authorization:auth},body,signal:AbortSignal.timeout(20000)});if(!r.ok)throw Error("HTTP "+r.status+" "+await r.text());return r.text();};
+      const post=async(path,body)=>{const r=await fetch("/api/system/assets/"+path,{method:"POST",headers:{Authorization:auth},body,signal:AbortSignal.timeout(20000)});if(!r.ok)throw otaHttpError(r.status,await r.text());return r.text();};
       const read=async()=>{const r=await fetch("/api/system/ota",{cache:"no-store",signal:AbortSignal.timeout(5000)});if(!r.ok)throw Error(r.status);return r.json();};
       let begun=false,committed=0,stage="maintenance",currentAsset="";
       const total=files.reduce((sum,x)=>sum+x[2].size,0);
