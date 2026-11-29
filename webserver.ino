@@ -323,7 +323,6 @@ void initWebServerControllers() {
       request->send(409, "text/plain", "Maintenance already requested or active");
       return;
     }
-    otaRequestRejected.store(false);
     request->send(202, "text/plain", "Requested; poll /api/system/ota");
   });
 #endif
