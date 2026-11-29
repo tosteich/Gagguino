@@ -139,9 +139,7 @@ void networkWorker(void*){
       default: break;
     }
   });
-  // Initialize the driver before reading its existing flash configuration.
-  WiFi.mode(WIFI_STA);
-  WiFi.setAutoReconnect(false);
+  // The station driver was initialized synchronously before AsyncTCP starts.
   load();
   WiFi.persistent(false);
   // Explicitly select RAM storage even when STA was already initialized.
@@ -288,6 +286,13 @@ bool wifiNetworkTryLock(){return !networkLock.test_and_set();}
 void wifiNetworkUnlock(){networkLock.clear();}
 bool wifiNetworkBusy(){return busy.load();}
 void wifiManagerBegin(){
+  Serial.println("WiFi: initializing station driver");
+  if(!WiFi.mode(WIFI_STA)){
+    Serial.println("WiFi: station initialization failed");
+    return;
+  }
+  WiFi.setAutoReconnect(false);
+  Serial.println("WiFi: station driver ready");
   scanMutex=xSemaphoreCreateMutex();
   commands=xQueueCreate(1,sizeof(Credentials));
   if(!commands || !scanMutex || xTaskCreatePinnedToCore(networkWorker,"gagguino-wifi",6144,nullptr,1,nullptr,0)!=pdPASS){
