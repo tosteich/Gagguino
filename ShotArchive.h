@@ -172,7 +172,7 @@ class ShotArchive {
   uint32_t testFailed() const { return testFailed_.load(); }
 #endif
 
-#ifdef GAGGUINO_USB_WEB_UPDATE
+#if defined(GAGGUINO_USB_WEB_UPDATE) || defined(GAGGUINO_OTA_MAINTENANCE)
   // Maintenance only: serialize file updates against archive reads/writes.
   SemaphoreHandle_t filesystemMutex() const { return mutex_; }
 #endif
