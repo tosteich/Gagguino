@@ -295,7 +295,9 @@ void initWebServerControllers() {
     state = "bench";
 #elif defined(GAGGUINO_OTA_MAINTENANCE)
     const OtaMode mode = otaMode.load();
-    state = mode == OtaMode::MAINTENANCE ? "maintenance" :
+    state = mode == OtaMode::MANUAL_MONITORING ? "manual_monitoring" :
+      mode == OtaMode::MANUAL_REQUESTED || mode == OtaMode::MANUAL_EXIT_REQUESTED ? "requested" :
+      mode == OtaMode::MAINTENANCE ? "maintenance" :
       mode == OtaMode::WEB_MAINTENANCE ? "web_maintenance" :
       mode == OtaMode::ASSET_MAINTENANCE ? "asset_maintenance" :
       mode == OtaMode::ROLLBACK_MAINTENANCE ? "rollback_maintenance" :
@@ -310,13 +312,25 @@ void initWebServerControllers() {
       String(ESP.getSketchSize()) + "}";
 #ifdef GAGGUINO_OTA_MAINTENANCE
     json.remove(json.length()-1);
-    json += ",\"rollbackApiVersion\":1,\"rollbackError\":" + String(rollbackError.load()) + ",\"maintenanceExitApiVersion\":1,\"maintenanceExitState\":" + String((unsigned)maintenanceExitState.load()) + "}";
+    json += ",\"rollbackApiVersion\":1,\"rollbackError\":" + String(rollbackError.load()) + ",\"maintenanceExitApiVersion\":1,\"maintenanceExitState\":" + String((unsigned)maintenanceExitState.load()) + ",\"manualApiVersion\":1,\"manualExitRejected\":" + (manualExitRejected.load()?"true":"false") + "}";
 #endif
     auto* response = request->beginResponse(200, "application/json", json);
     response->addHeader("Cache-Control", "no-store");
     request->send(response);
   });
 #ifdef GAGGUINO_OTA_MAINTENANCE
+  server.on("/api/system/ota/manual-enter", HTTP_POST, [](AsyncWebServerRequest *r) {
+    if (!r->authenticate("ota", GAGGUINO_OTA_PASSWORD)) { r->requestAuthentication(); return; }
+    OtaMode expected=OtaMode::NORMAL;
+    if(!otaMode.compare_exchange_strong(expected,OtaMode::MANUAL_REQUESTED)){r->send(409,"text/plain","Busy");return;}
+    r->send(202,"text/plain","Requested");
+  });
+  server.on("/api/system/ota/manual-exit", HTTP_POST, [](AsyncWebServerRequest *r) {
+    if (!r->authenticate("ota", GAGGUINO_OTA_PASSWORD)) { r->requestAuthentication(); return; }
+    OtaMode expected=OtaMode::MANUAL_MONITORING;
+    if(!otaMode.compare_exchange_strong(expected,OtaMode::MANUAL_EXIT_REQUESTED)){r->send(409,"text/plain","Busy");return;}
+    r->send(202,"text/plain","Requested");
+  });
   server.on("/api/system/ota/maintenance", HTTP_POST, [](AsyncWebServerRequest *request) {
     if (!request->authenticate("ota", GAGGUINO_OTA_PASSWORD)) {
       request->requestAuthentication();
