@@ -16,7 +16,8 @@ namespace {
 struct Credentials { char ssid[33]; char password[65]; };
 Credentials saved{};
 QueueHandle_t commands=nullptr;
-std::atomic<bool> apActive{false}, busy{false};
+std::atomic<bool> apActive{false}, busy{false}, workerReady{false};
+std::atomic_flag networkLock=ATOMIC_FLAG_INIT;
 std::atomic<unsigned> scanState{0}; // idle, queued/running, complete, failed
 SemaphoreHandle_t scanMutex=nullptr;
 String scanJson="[]";
@@ -169,12 +170,21 @@ void networkWorker(void*){
       if(connected){
         if(!wasConnected){Serial.print("WiFi: connected IP=");Serial.println(WiFi.localIP());
           configTime(0,0,"pool.ntp.org","time.google.com");}
-        if(apActive.load() && !busy.load() && !scanning && (!grace || uint32_t(now-completedAt)>=15000))stopAP();
+        if(apActive.load() && !busy.load() && !scanning && (!grace || uint32_t(now-completedAt)>=15000)){
+          WifiNetworkGuard guard;
+          if(guard.locked && !busy.load() && wifiUserOperationsAllowed())stopAP();
+        }
       }else{
         if(wasConnected){offlineSince=now;lastAttempt=now;}
-        if(!apActive.load() && (!valid(saved)||uint32_t(now-offlineSince)>=30000)
-            && uint32_t(now-lastApAttempt)>=5000){lastApAttempt=now;startAP();}
-        if(!busy.load() && !scanning && valid(saved)&&uint32_t(now-lastAttempt)>=30000){connect(saved);lastAttempt=now;}
+        WifiNetworkGuard guard;
+        if(guard.locked && !busy.load() && !scanning){
+          // Restore a lost station connection even during OTA maintenance.
+          // Do not change AP mode during a reserved OTA session.
+          if(wifiUserOperationsAllowed() && !apActive.load() &&
+              (!valid(saved)||uint32_t(now-offlineSince)>=30000) &&
+              uint32_t(now-lastApAttempt)>=5000){lastApAttempt=now;startAP();}
+          if(valid(saved)&&uint32_t(now-lastAttempt)>=30000){connect(saved);lastAttempt=now;}
+        }
       }
     }
     wasConnected=connected;
@@ -215,11 +225,17 @@ translate();
 </script></body></html>)HTML";
 }
 
+bool wifiNetworkTryLock(){return !networkLock.test_and_set();}
+void wifiNetworkUnlock(){networkLock.clear();}
+bool wifiNetworkBusy(){return busy.load();}
 void wifiManagerBegin(){
   scanMutex=xSemaphoreCreateMutex();
   commands=xQueueCreate(1,sizeof(Credentials));
-  if(!commands || xTaskCreatePinnedToCore(networkWorker,"gagguino-wifi",6144,nullptr,1,nullptr,0)!=pdPASS)
+  if(!commands || !scanMutex || xTaskCreatePinnedToCore(networkWorker,"gagguino-wifi",6144,nullptr,1,nullptr,0)!=pdPASS){
     Serial.println("WiFi: worker unavailable; local control remains available");
+    return;
+  }
+  workerReady.store(true);
 }
 void wifiManagerRegisterPortal(AsyncWebServer& server){
   server.on("/api/wifi/status",HTTP_GET,[](AsyncWebServerRequest* r){
@@ -239,7 +255,9 @@ void wifiManagerRegisterPortal(AsyncWebServer& server){
   });
   server.on("/api/wifi/scan",HTTP_POST,[](AsyncWebServerRequest* r){
     if(!authorized(r)){r->send(401);return;}
-    if(!scanMutex || !commands){r->send(503);return;}
+    if(!workerReady.load()){r->send(503);return;}
+    WifiNetworkGuard guard;
+    if(!guard.locked || !wifiUserOperationsAllowed()){r->send(409);return;}
     bool expected=false;
     if(!busy.compare_exchange_strong(expected,true)){r->send(409);return;}
     scanState.store(1);r->send(202);
@@ -259,12 +277,15 @@ void wifiManagerRegisterPortal(AsyncWebServer& server){
   });
   server.on("/api/wifi/setup",HTTP_POST,[](AsyncWebServerRequest* r){
     if(!authorized(r)){r->send(401,"text/plain","Invalid OTA password or interface");return;}
-    if(!commands || !r->hasParam("ssid",true)||!r->hasParam("password",true)){r->send(400,"text/plain","Missing settings");return;}
+    if(!workerReady.load()){r->send(503);return;}
+    if(!r->hasParam("ssid",true)||!r->hasParam("password",true)){r->send(400,"text/plain","Missing settings");return;}
     String s=r->getParam("ssid",true)->value(),p=r->getParam("password",true)->value();
     Credentials c{};
     if(s.length()>32||p.length()>64){r->send(400,"text/plain","Invalid length");return;}
     s.toCharArray(c.ssid,sizeof(c.ssid));p.toCharArray(c.password,sizeof(c.password));
     if(!valid(c)){r->send(400,"text/plain","Invalid settings");return;}
+    WifiNetworkGuard guard;
+    if(!guard.locked || !wifiUserOperationsAllowed()){r->send(409,"text/plain","OTA or network busy");return;}
     bool expected=false;
     if(!busy.compare_exchange_strong(expected,true)){r->send(409,"text/plain","Connection test active");return;}
     result.store(1);
