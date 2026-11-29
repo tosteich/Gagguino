@@ -7,7 +7,7 @@ hw_timer_t* pumpTimer = nullptr;
 portMUX_TYPE pumpTimerMux = portMUX_INITIALIZER_UNLOCKED;
 volatile bool pumpPulsePending = false;
 // Both flags are protected by pumpTimerMux in loop() and in timer/GPIO ISRs.
-bool pumpPulsesEnabled = true;
+bool pumpPulsesEnabled = false;
 
 // Inhibit immediately and discard any pending gate pulse. A 0% power setting
 // alone still creates a late phase pulse and is NOT a shutdown mechanism.
@@ -59,6 +59,7 @@ void ARDUINO_ISR_ATTR handleInterrupt() {
 
 void setupPump() {
   pinMode(PUMP_DIMMER_M2_PIN, INPUT_PULLUP);
+  digitalWrite(PUMP_DIMMER_M1_PIN, LOW);
   pinMode(PUMP_DIMMER_M1_PIN, OUTPUT);
   digitalWrite(PUMP_DIMMER_M1_PIN, LOW);
 
