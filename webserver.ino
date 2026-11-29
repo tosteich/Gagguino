@@ -275,6 +275,7 @@ void initWebFiles() {
 #ifdef GAGGUINO_USB_WEB_UPDATE
   UsbWebAssetUpdater::recover();
 #endif
+  recoverWebAssets();
   darkWebFilesReady = LittleFS.exists("/index.html") &&
                       LittleFS.exists("/css/style.css") &&
                       LittleFS.exists("/js/app.js");
@@ -296,10 +297,11 @@ void initWebServerControllers() {
     const OtaMode mode = otaMode.load();
     state = mode == OtaMode::MAINTENANCE ? "maintenance" :
       mode == OtaMode::WEB_MAINTENANCE ? "web_maintenance" :
-      (mode == OtaMode::REQUESTED || mode == OtaMode::WEB_REQUESTED) ? "requested" :
+      mode == OtaMode::ASSET_MAINTENANCE ? "asset_maintenance" :
+      (mode == OtaMode::REQUESTED || mode == OtaMode::WEB_REQUESTED || mode == OtaMode::ASSET_REQUESTED) ? "requested" :
       otaRequestRejected.load() ? "rejected" : "normal";
 #endif
-    String json = String("{\"apiVersion\":2,\"state\":\"") + state + "\",\"ready\":" +
+    String json = String("{\"apiVersion\":2,\"assetApiVersion\":1,\"state\":\"") + state + "\",\"ready\":" +
       (otaPartitionsReady ? "true" : "false") + ",\"running\":\"" +
       (running ? running->label : "") + "\",\"next\":\"" +
       (next ? next->label : "") + "\",\"nextBytes\":" +
@@ -398,6 +400,85 @@ void initWebServerControllers() {
     WebOtaGuard guard;
     if (!guard.locked || otaMode.load()!=OtaMode::WEB_MAINTENANCE || webOtaReboot.load()) { r->send(409,"text/plain","Not ready"); return; }
     webOtaAbort(); r->send(200,"text/plain","Aborted");
+  });
+  server.on("/api/system/assets/maintenance", HTTP_POST, [](AsyncWebServerRequest *r) {
+    if (!r->authenticate("ota", GAGGUINO_OTA_PASSWORD)) { r->requestAuthentication(); return; }
+    if (!otaPartitionsReady || !shotArchive.filesystemMutex()) { r->send(409,"text/plain","Unavailable"); return; }
+    OtaMode expected=OtaMode::NORMAL;
+    if (!otaMode.compare_exchange_strong(expected,OtaMode::ASSET_REQUESTED)) { r->send(409,"text/plain","Busy"); return; }
+    r->send(202,"text/plain","Requested");
+  });
+  server.on("/api/system/assets/begin", HTTP_POST, [](AsyncWebServerRequest *r) {
+    if (!r->authenticate("ota", GAGGUINO_OTA_PASSWORD)) { r->requestAuthentication(); return; }
+    WebOtaGuard guard;
+    if (!guard.locked || otaMode.load()!=OtaMode::ASSET_MAINTENANCE || assetTarget || webOtaReboot.load()) { r->send(409,"text/plain","Busy"); return; }
+    if(!r->hasParam("key")||!r->hasParam("size")||!r->hasParam("md5")) { r->send(400,"text/plain","Missing metadata"); return; }
+    const char* target=webAssetPath(r->getParam("key")->value());
+    String raw=r->getParam("size")->value(),md5=r->getParam("md5")->value();
+    if(!target||!raw.length()||raw.length()>6||md5.length()!=32){r->send(400,"text/plain","Invalid metadata");return;}
+    for(size_t i=0;i<raw.length();++i)if(raw[i]<'0'||raw[i]>'9'){r->send(400,"text/plain","Invalid size");return;}
+    for(size_t i=0;i<md5.length();++i)if(!isxdigit((unsigned char)md5[i])){r->send(400,"text/plain","Invalid MD5");return;}
+    size_t size=raw.toInt();
+    AssetFsGuard fs(shotArchive.filesystemMutex());
+    if(!fs.locked){r->send(503,"text/plain","Filesystem busy");return;}
+    if(!size||size>131072||LittleFS.totalBytes()<LittleFS.usedBytes()+size+16384){r->send(400,"text/plain","Size or free space");return;}
+    LittleFS.remove("/asset-upload.tmp");
+    File file=LittleFS.open("/asset-upload.tmp","w");
+    if(!file){r->send(500,"text/plain","Cannot stage file");return;}
+    file.close();md5.toLowerCase();assetMd5=md5;assetTarget=target;assetSize=size;assetWritten=0;assetLast=millis();
+    r->send(200,"text/plain","Ready");
+  });
+  server.on("/api/system/assets/chunk", HTTP_POST, [](AsyncWebServerRequest *r) {
+    if (!r->authenticate("ota", GAGGUINO_OTA_PASSWORD)) { r->requestAuthentication(); return; }
+    WebOtaGuard guard;
+    if(!guard.locked||otaMode.load()!=OtaMode::ASSET_MAINTENANCE||!assetTarget||webOtaReboot.load()){r->send(409,"text/plain","Not ready");return;}
+    if(!r->hasParam("offset",true)||!r->hasParam("hex",true)){r->send(400,"text/plain","Missing chunk");return;}
+    String offset=r->getParam("offset",true)->value(),hex=r->getParam("hex",true)->value();
+    if(!offset.length()||offset.length()>6){r->send(400,"text/plain","Invalid offset");return;}
+    for(size_t i=0;i<offset.length();++i)if(offset[i]<'0'||offset[i]>'9'){r->send(400,"text/plain","Invalid offset");return;}
+    size_t n=hex.length()/2;
+    if((size_t)offset.toInt()!=assetWritten||!n||n>1024||hex.length()!=n*2||n>assetSize-assetWritten){r->send(400,"text/plain","Invalid chunk");return;}
+    uint8_t buf[1024];
+    for(size_t i=0;i<n;++i){char a=hex[2*i],b=hex[2*i+1];if(!isxdigit((unsigned char)a)||!isxdigit((unsigned char)b)){r->send(400,"text/plain","Invalid hex");return;}char pair[3]={a,b,0};buf[i]=strtoul(pair,nullptr,16);}
+    AssetFsGuard fs(shotArchive.filesystemMutex());
+    if(!fs.locked){r->send(503,"text/plain","Filesystem busy");return;}
+    File file=LittleFS.open("/asset-upload.tmp","a");
+    if(!file||file.write(buf,n)!=n){file.close();abortWebAsset();r->send(500,"text/plain","Write failed");return;}
+    file.close();assetWritten+=n;assetLast=millis();r->send(200,"text/plain",String(assetWritten));
+  });
+  server.on("/api/system/assets/finish", HTTP_POST, [](AsyncWebServerRequest *r) {
+    if (!r->authenticate("ota", GAGGUINO_OTA_PASSWORD)) { r->requestAuthentication(); return; }
+    WebOtaGuard guard;
+    if(!guard.locked||otaMode.load()!=OtaMode::ASSET_MAINTENANCE||!assetTarget||webOtaReboot.load()){r->send(409,"text/plain","Not ready");return;}
+    AssetFsGuard fs(shotArchive.filesystemMutex());
+    if(!fs.locked){r->send(503,"text/plain","Filesystem busy");return;}
+    File file=LittleFS.open("/asset-upload.tmp","r");
+    if(!file||assetWritten!=assetSize||file.size()!=assetSize){file.close();abortWebAsset();r->send(400,"text/plain","Incomplete");return;}
+    MD5Builder hash;hash.begin();uint8_t buf[512];size_t checked=0;
+    while(checked<assetSize){size_t n=file.read(buf,sizeof(buf));if(!n)break;hash.add(buf,n);checked+=n;}
+    file.close();hash.calculate();
+    if(checked!=assetSize||hash.toString()!=assetMd5){abortWebAsset();r->send(400,"text/plain","MD5 mismatch");return;}
+    String backup=String(assetTarget)+".bak";
+    if(!LittleFS.exists(assetTarget)&&LittleFS.exists(backup)&&!LittleFS.rename(backup,assetTarget)){abortWebAsset();r->send(500,"text/plain","Recovery failed");return;}
+    if(LittleFS.exists(backup)&&!LittleFS.remove(backup)){abortWebAsset();r->send(500,"text/plain","Backup cleanup failed");return;}
+    bool hadOld=LittleFS.exists(assetTarget);
+    if(hadOld&&!LittleFS.rename(assetTarget,backup)){abortWebAsset();r->send(500,"text/plain","Backup failed");return;}
+    if(!LittleFS.rename("/asset-upload.tmp",assetTarget)){if(hadOld)LittleFS.rename(backup,assetTarget);abortWebAsset();r->send(500,"text/plain","Install failed");return;}
+    abortWebAsset();r->send(200,"text/plain","OK");
+  });
+  server.on("/api/system/assets/abort", HTTP_POST, [](AsyncWebServerRequest *r) {
+    if (!r->authenticate("ota", GAGGUINO_OTA_PASSWORD)) { r->requestAuthentication(); return; }
+    WebOtaGuard guard;
+    if(!guard.locked||otaMode.load()!=OtaMode::ASSET_MAINTENANCE||webOtaReboot.load()){r->send(409,"text/plain","Busy");return;}
+    AssetFsGuard fs(shotArchive.filesystemMutex());
+    if(!fs.locked){r->send(503,"text/plain","Filesystem busy");return;}
+    abortWebAsset();r->send(200,"text/plain","Aborted");
+  });
+  server.on("/api/system/assets/reboot", HTTP_POST, [](AsyncWebServerRequest *r) {
+    if (!r->authenticate("ota", GAGGUINO_OTA_PASSWORD)) { r->requestAuthentication(); return; }
+    WebOtaGuard guard;
+    if(!guard.locked||otaMode.load()!=OtaMode::ASSET_MAINTENANCE||assetTarget||webOtaReboot.load()){r->send(409,"text/plain","Busy");return;}
+    r->send(200,"text/plain","Restarting");webOtaRebootAt.store(millis()+1500);webOtaReboot.store(true);
   });
 #endif
   if (darkWebFilesReady) {
