@@ -23,7 +23,7 @@ inline bool firmwareOtaPartitionsReady() {
 #error "Maintenance OTA cannot be combined with other bench modes"
 #endif
 #ifdef GAGGUINO_OTA_MAINTENANCE
-enum class OtaMode : uint8_t { NORMAL, REQUESTED, MAINTENANCE, WEB_REQUESTED, WEB_MAINTENANCE };
+enum class OtaMode : uint8_t { NORMAL, REQUESTED, MAINTENANCE, WEB_REQUESTED, WEB_MAINTENANCE, ASSET_REQUESTED, ASSET_MAINTENANCE };
 static std::atomic<OtaMode> otaMode{OtaMode::NORMAL};
 static std::atomic<bool> otaRequestRejected{false};
 static std::atomic<bool> webOtaReboot{false};
