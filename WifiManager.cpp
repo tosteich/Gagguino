@@ -1,5 +1,6 @@
 #include "WifiManager.h"
 #include <WiFi.h>
+#include <ESPmDNS.h>
 #include <Preferences.h>
 #include <esp_wifi.h>
 #include <atomic>
@@ -16,6 +17,8 @@ namespace {
 struct Credentials { char ssid[33]; char password[65]; };
 Credentials saved{};
 bool migrationPending=false;
+char hostName[32]={}; // immutable after initialization
+std::atomic<bool> mdnsReady{false};
 QueueHandle_t commands=nullptr;
 std::atomic<bool> apActive{false}, busy{false}, workerReady{false};
 std::atomic_flag networkLock=ATOMIC_FLAG_INIT;
@@ -150,6 +153,8 @@ void networkWorker(void*){
   bool candidatePending=false;
   bool wasConnected=false,testing=false,grace=false,scanning=false;
   bool waitingDisconnect=false;
+  uint32_t lastMdnsAttempt=0, mdnsIpEvent=0;
+  bool mdnsAttempted=false;
   uint32_t connectBaseline=0,ipBaseline=0;
   Credentials candidate{};
   for(;;){
@@ -244,6 +249,21 @@ void networkWorker(void*){
         }
       }
     }
+    // Re-register after a new DHCP event or station disconnection.
+    // mDNS failure must never prevent local control or ordinary IP access.
+    const bool online=connected && !testing && stationHasIp.load();
+    const uint32_t ipEvent=ipEvents.load();
+    if(mdnsReady.load() && (!online || ipEvent!=mdnsIpEvent)){
+      mdnsReady.store(false);MDNS.end();mdnsAttempted=false;
+    }
+    if(online && !mdnsReady.load() && (!mdnsAttempted || uint32_t(millis()-lastMdnsAttempt)>=30000)){
+      mdnsAttempted=true;lastMdnsAttempt=millis();
+      if(MDNS.begin(hostName)){
+        MDNS.addService("http","tcp",80);
+        mdnsIpEvent=ipEvent;mdnsReady.store(true);
+        Serial.printf("WiFi: mDNS http://%s.local\n",hostName);
+      }
+    }
     wasConnected=connected;
     vTaskDelay(pdMS_TO_TICKS(250));
   }
@@ -256,16 +276,18 @@ bool authorized(AsyncWebServerRequest* r){
   return false;
 #endif
 }
-const char portal[] PROGMEM=R"HTML(<!doctype html><html lang="uk"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Gagguino Wi-Fi</title><style>body{background:#16191e;color:#eee;font:16px system-ui;max-width:420px;margin:24px auto;padding:20px}input,button,select{box-sizing:border-box;width:100%;padding:12px;margin:8px 0;border-radius:8px;border:1px solid #777;background:#252a31;color:#eee}button{background:#a87351}button:disabled{opacity:.55}small{color:#bbb}header{display:flex;align-items:center;justify-content:space-between}header select{width:auto}</style></head><body><header><h1>Gagguino Wi-Fi</h1><select id="lang" aria-label="Language"><option value="uk">UK</option><option value="en">EN</option></select></header><form id="f"><label><span id="la"></span><input id="a" type="password" required autocomplete="off"></label><button type="button" id="scan"></button><select id="net" hidden></select><label><span id="ls"></span><input id="s" required maxlength="32"></label><label><span id="lp"></span><input id="p" type="password" maxlength="64"></label><button id="save"></button></form><p id="status" role="status"></p><small id="hint"></small><script>
+const char portal[] PROGMEM=R"HTML(<!doctype html><html lang="uk"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Gagguino Wi-Fi</title><style>body{background:#16191e;color:#eee;font:16px system-ui;max-width:420px;margin:24px auto;padding:20px}input,button,select{box-sizing:border-box;width:100%;padding:12px;margin:8px 0;border-radius:8px;border:1px solid #777;background:#252a31;color:#eee}button{background:#a87351}button:disabled{opacity:.55}small{color:#bbb}header{display:flex;align-items:center;justify-content:space-between}header select{width:auto}</style></head><body><header><h1>Gagguino Wi-Fi</h1><select id="lang" aria-label="Language"><option value="uk">UK</option><option value="en">EN</option></select></header><p id="live" role="status" style="white-space:pre-line"></p><form id="f"><label><span id="la"></span><input id="a" type="password" required autocomplete="off"></label><button type="button" id="scan"></button><select id="net" hidden></select><label><span id="ls"></span><input id="s" required maxlength="32"></label><label><span id="lp"></span><input id="p" type="password" maxlength="64"></label><button id="save"></button></form><p id="status" role="status"></p><small id="hint"></small><script>
 const el=id=>document.getElementById(id);
 const words={
 uk:{la:"Пароль OTA",ls:"Назва мережі (SSID)",lp:"Пароль мережі",scan:"Сканувати мережі",save:"Підключити та зберегти",hint:"Залишайтеся в мережі налаштування. Після успішного збереження точка доступу вимкнеться через 60 секунд.",scanning:"Сканування...",choose:"Оберіть мережу або введіть SSID вручну",none:"Мережі не знайдено. Введіть SSID вручну.",testing:"Перевірка підключення...",saved:"Збережено. Підключіться до домашньої мережі. IP: ",failed:"Не вдалося підключитися або зберегти. Попередні налаштування збережено.",auth:"Неправильний пароль OTA",busy:"Інша операція триває",invalid:"Некоректні налаштування",error:"Помилка мережі або тайм-аут",scanError:"Не вдалося сканувати мережі"},
 en:{la:"OTA password",ls:"Network name (SSID)",lp:"Network password",scan:"Scan networks",save:"Connect and save",hint:"Stay connected to the setup network. A successful save closes it after 60 seconds.",scanning:"Scanning...",choose:"Select a network or enter SSID manually",none:"No networks found. Enter SSID manually.",testing:"Testing connection...",saved:"Saved. Connect to your home network. IP: ",failed:"Connection or storage failed. Previous settings retained.",auth:"Incorrect OTA password",busy:"Another operation is active",invalid:"Invalid settings",error:"Network error or timeout",scanError:"Network scan failed"}};
-let language="uk",networks=[],running=false,statusKey="",statusExtra="";
+let language="uk",networks=[],running=false,statusKey="",statusExtra="",liveData=null,liveBusy=false;
 const w=()=>words[language];
 function status(k,extra=""){statusKey=k;statusExtra=extra;el("status").textContent=w()[k]+extra;}
 function renderNetworks(){const select=el("net");select.replaceChildren(new Option(w().choose,""));networks.forEach((n,i)=>{if(n.ssid)select.add(new Option(n.ssid+" ("+n.rssi+" dBm"+(n.open?" · open":"")+")",String(i)));});select.hidden=!networks.length;}
-function translate(){document.documentElement.lang=language;for(const id of ["la","ls","lp","scan","save","hint"])el(id).textContent=w()[id];renderNetworks();if(statusKey)status(statusKey,statusExtra);}
+function renderLive(){const d=liveData;const uk=language==="uk";if(!d){el("live").textContent=uk?"Стан мережі недоступний":"Network status unavailable";return;}const lines=[d.connected?(uk?"Поточна мережа: ":"Current network: ")+d.ssid+"\nIP: "+d.ip:(uk?"Не підключено":"Not connected")];if(d.mdns)lines.push("http://"+d.hostname);if(d.result===1)lines.push(w().testing);if(d.result===2)lines.push(d.connected?w().saved+d.ip:(uk?"Налаштування збережено":"Settings saved"));if(d.result===3||d.result===4)lines.push(w().failed);el("live").textContent=lines.join("\n");}
+async function refreshLive(){if(liveBusy)return;liveBusy=true;try{const r=await fetch("/api/wifi/status",{cache:"no-store",signal:AbortSignal.timeout(4000)});if(!r.ok)throw Error();liveData=await r.json();}catch(_){liveData=null;}finally{liveBusy=false;renderLive();}}
+function translate(){renderLive();document.documentElement.lang=language;for(const id of ["la","ls","lp","scan","save","hint"])el(id).textContent=w()[id];renderNetworks();if(statusKey)status(statusKey,statusExtra);}
 el("lang").onchange=()=>{language=el("lang").value;translate();};
 el("net").onchange=()=>{if(el("net").value!==""){const n=networks[Number(el("net").value)];el("s").value=n.ssid;el("p").value="";}};
 function credentials(){if(!el("a").value){el("a").reportValidity();return null;}return "Basic "+btoa(String.fromCharCode(...new TextEncoder().encode("ota:"+el("a").value)));}
@@ -278,7 +300,7 @@ await request("/api/wifi/setup",auth,{method:"POST",body:new URLSearchParams({ss
 el("p").value="";status("testing");
 for(const deadline=Date.now()+50000;Date.now()<deadline;){await pause(1000);let d;try{d=await (await request("/api/wifi/setup",auth)).json();}catch(e){if(e.message==="auth")throw e;continue;}if(d.result===2){status("saved",d.ip);el("a").value="";return;}if(d.result===3||d.result===4){status("failed");return;}}throw Error("error");
 }catch(e){status(words[language][e.message]?e.message:"error");}finally{lock(false);}};
-translate();
+translate();refreshLive();setInterval(refreshLive,2000);
 </script></body></html>)HTML";
 }
 
@@ -286,6 +308,7 @@ bool wifiNetworkTryLock(){return !networkLock.test_and_set();}
 void wifiNetworkUnlock(){networkLock.clear();}
 bool wifiNetworkBusy(){return busy.load();}
 void wifiManagerBegin(){
+  snprintf(hostName,sizeof(hostName),"gagguino-%012llx",(unsigned long long)(ESP.getEfuseMac()&0xffffffffffffULL));
   Serial.println("WiFi: initializing station driver");
   if(!WiFi.mode(WIFI_STA)){
     Serial.println("WiFi: station initialization failed");
@@ -312,7 +335,9 @@ void wifiManagerRegisterPortal(AsyncWebServer& server){
       ",\"rssi\":"+String(connected?WiFi.RSSI():0)+
       ",\"ap\":"+(apActive.load()?"true":"false")+
       ",\"busy\":"+(busy.load()?"true":"false")+
-      ",\"result\":"+String(result.load())+"}";
+      ",\"result\":"+String(result.load())+
+      ",\"hostname\":"+jsonString(String(hostName)+".local")+
+      ",\"mdns\":"+(mdnsReady.load()?"true":"false")+"}";
     auto* response=r->beginResponse(200,"application/json",json);response->addHeader("Cache-Control","no-store");r->send(response);
   });
   server.on("/wifi-setup",HTTP_GET,[](AsyncWebServerRequest* r){
