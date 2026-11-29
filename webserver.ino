@@ -320,20 +320,20 @@ void initWebServerControllers() {
   });
 #ifdef GAGGUINO_OTA_MAINTENANCE
   server.on("/api/system/ota/manual-enter", HTTP_POST, [](AsyncWebServerRequest *r) {
-    if (!r->authenticate("ota", GAGGUINO_OTA_PASSWORD)) { r->requestAuthentication(); return; }
+    if (!r->authenticate("ota", GAGGUINO_OTA_PASSWORD)) { r->send(401,"text/plain","Invalid OTA password"); return; }
     OtaMode expected=OtaMode::NORMAL;
     if(!otaMode.compare_exchange_strong(expected,OtaMode::MANUAL_REQUESTED)){r->send(409,"text/plain","Busy");return;}
     r->send(202,"text/plain","Requested");
   });
   server.on("/api/system/ota/manual-exit", HTTP_POST, [](AsyncWebServerRequest *r) {
-    if (!r->authenticate("ota", GAGGUINO_OTA_PASSWORD)) { r->requestAuthentication(); return; }
+    if (!r->authenticate("ota", GAGGUINO_OTA_PASSWORD)) { r->send(401,"text/plain","Invalid OTA password"); return; }
     OtaMode expected=OtaMode::MANUAL_MONITORING;
     if(!otaMode.compare_exchange_strong(expected,OtaMode::MANUAL_EXIT_REQUESTED)){r->send(409,"text/plain","Busy");return;}
     r->send(202,"text/plain","Requested");
   });
   server.on("/api/system/ota/maintenance", HTTP_POST, [](AsyncWebServerRequest *request) {
     if (!request->authenticate("ota", GAGGUINO_OTA_PASSWORD)) {
-      request->requestAuthentication();
+      request->send(401,"text/plain","Invalid OTA password");
       return;
     }
     if (!otaPartitionsReady) {
@@ -349,7 +349,7 @@ void initWebServerControllers() {
     request->send(202, "text/plain", "Requested; poll /api/system/ota");
   });
   server.on("/api/system/ota/exit-maintenance", HTTP_POST, [](AsyncWebServerRequest *r) {
-    if (!r->authenticate("ota", GAGGUINO_OTA_PASSWORD)) { r->requestAuthentication(); return; }
+    if (!r->authenticate("ota", GAGGUINO_OTA_PASSWORD)) { r->send(401,"text/plain","Invalid OTA password"); return; }
     if (otaMode.load()!=OtaMode::MAINTENANCE) { r->send(409,"text/plain","Not in Arduino OTA maintenance"); return; }
     uint8_t expected=maintenanceExitState.load();
     if ((expected!=0 && expected!=2) || !maintenanceExitState.compare_exchange_strong(expected,1)) {
@@ -358,7 +358,7 @@ void initWebServerControllers() {
     r->send(202,"text/plain","Restart requested");
   });
   server.on("/api/system/ota/web-exit", HTTP_POST, [](AsyncWebServerRequest *r) {
-    if (!r->authenticate("ota", GAGGUINO_OTA_PASSWORD)) { r->requestAuthentication(); return; }
+    if (!r->authenticate("ota", GAGGUINO_OTA_PASSWORD)) { r->send(401,"text/plain","Invalid OTA password"); return; }
     WebOtaGuard guard;
     if(!guard.locked){r->send(503,"text/plain","OTA lock busy");return;}
     const OtaMode mode=otaMode.load();
@@ -371,7 +371,7 @@ void initWebServerControllers() {
   });
   server.on("/api/system/ota/web-maintenance", HTTP_POST, [](AsyncWebServerRequest *request) {
     if (!request->authenticate("ota", GAGGUINO_OTA_PASSWORD)) {
-      request->requestAuthentication();
+      request->send(401,"text/plain","Invalid OTA password");
       return;
     }
     if (!otaPartitionsReady) {
@@ -387,7 +387,7 @@ void initWebServerControllers() {
     request->send(202, "text/plain", "Requested; poll /api/system/ota");
   });
   server.on("/api/system/ota/rollback", HTTP_POST, [](AsyncWebServerRequest *r) {
-    if (!r->authenticate("ota", GAGGUINO_OTA_PASSWORD)) { r->requestAuthentication(); return; }
+    if (!r->authenticate("ota", GAGGUINO_OTA_PASSWORD)) { r->send(401,"text/plain","Invalid OTA password"); return; }
     if (!otaPartitionsReady) { r->send(409,"text/plain","OTA unavailable"); return; }
     OtaMode expected=OtaMode::NORMAL;
     if (!otaMode.compare_exchange_strong(expected,OtaMode::ROLLBACK_REQUESTED)) {
@@ -397,7 +397,7 @@ void initWebServerControllers() {
   });
   // Bounded sequential chunks; each request is authenticated and checked.
   server.on("/api/system/ota/begin", HTTP_POST, [](AsyncWebServerRequest *r) {
-    if (!r->authenticate("ota", GAGGUINO_OTA_PASSWORD)) { r->requestAuthentication(); return; }
+    if (!r->authenticate("ota", GAGGUINO_OTA_PASSWORD)) { r->send(401,"text/plain","Invalid OTA password"); return; }
     WebOtaGuard guard;
     if (!guard.locked) { r->send(503,"text/plain","OTA lock busy"); return; }
     if (otaMode.load()!=OtaMode::WEB_MAINTENANCE || (webOtaReboot.load() || webRecoveryExit.load()==1) || webOtaSize) {
@@ -421,7 +421,7 @@ void initWebServerControllers() {
   // Completion is acknowledged separately; finish verifies the entire image.
   server.on("/api/system/ota/stream", HTTP_POST,
     [](AsyncWebServerRequest *r) {
-      if (!r->authenticate("ota", GAGGUINO_OTA_PASSWORD)) { r->requestAuthentication(); return; }
+      if (!r->authenticate("ota", GAGGUINO_OTA_PASSWORD)) { r->send(401,"text/plain","Invalid OTA password"); return; }
       WebOtaGuard guard;
       if(!guard.locked){r->send(503,"text/plain","OTA lock busy");return;}
       if(otaMode.load()!=OtaMode::WEB_MAINTENANCE || !webOtaSize || webOtaWritten!=webOtaSize ||
@@ -448,7 +448,7 @@ void initWebServerControllers() {
       webOtaOwner=r;
     });
   server.on("/api/system/ota/finish", HTTP_POST, [](AsyncWebServerRequest *r) {
-    if (!r->authenticate("ota", GAGGUINO_OTA_PASSWORD)) { r->requestAuthentication(); return; }
+    if (!r->authenticate("ota", GAGGUINO_OTA_PASSWORD)) { r->send(401,"text/plain","Invalid OTA password"); return; }
     WebOtaGuard guard;
     if (!guard.locked) { r->send(503,"text/plain","OTA lock busy"); return; }
     if (otaMode.load()!=OtaMode::WEB_MAINTENANCE || !webOtaSize || (webOtaReboot.load() || webRecoveryExit.load()==1)) { r->send(409,"text/plain","Not ready"); return; }
@@ -460,7 +460,7 @@ void initWebServerControllers() {
     webOtaRebootAt.store(millis()+1500); webOtaReboot.store(true);
   });
   server.on("/api/system/ota/abort", HTTP_POST, [](AsyncWebServerRequest *r) {
-    if (!r->authenticate("ota", GAGGUINO_OTA_PASSWORD)) { r->requestAuthentication(); return; }
+    if (!r->authenticate("ota", GAGGUINO_OTA_PASSWORD)) { r->send(401,"text/plain","Invalid OTA password"); return; }
     WebOtaGuard guard;
     if (!guard.locked) { r->send(503,"text/plain","OTA lock busy"); return; }
     if (otaMode.load()!=OtaMode::WEB_MAINTENANCE || (webOtaReboot.load() || webRecoveryExit.load()==1)) { r->send(409,"text/plain","Not ready"); return; }
@@ -468,14 +468,14 @@ void initWebServerControllers() {
     webOtaAbort(); r->send(200,"text/plain","Aborted");
   });
   server.on("/api/system/assets/maintenance", HTTP_POST, [](AsyncWebServerRequest *r) {
-    if (!r->authenticate("ota", GAGGUINO_OTA_PASSWORD)) { r->requestAuthentication(); return; }
+    if (!r->authenticate("ota", GAGGUINO_OTA_PASSWORD)) { r->send(401,"text/plain","Invalid OTA password"); return; }
     if (!otaPartitionsReady || !shotArchive.filesystemMutex()) { r->send(409,"text/plain","Unavailable"); return; }
     OtaMode expected=OtaMode::NORMAL;
     if (!otaMode.compare_exchange_strong(expected,OtaMode::ASSET_REQUESTED)) { r->send(409,"text/plain","Busy"); return; }
     r->send(202,"text/plain","Requested");
   });
   server.on("/api/system/assets/begin", HTTP_POST, [](AsyncWebServerRequest *r) {
-    if (!r->authenticate("ota", GAGGUINO_OTA_PASSWORD)) { r->requestAuthentication(); return; }
+    if (!r->authenticate("ota", GAGGUINO_OTA_PASSWORD)) { r->send(401,"text/plain","Invalid OTA password"); return; }
     WebOtaGuard guard;
     if (!guard.locked) { r->send(503,"text/plain","OTA lock busy"); return; }
     if (otaMode.load()!=OtaMode::ASSET_MAINTENANCE || assetTarget || (webOtaReboot.load() || webRecoveryExit.load()==1)) { r->send(409,"text/plain","Busy"); return; }
@@ -500,7 +500,7 @@ void initWebServerControllers() {
   // Completion is acknowledged separately; finish verifies the entire image.
   server.on("/api/system/assets/stream", HTTP_POST,
     [](AsyncWebServerRequest *r) {
-      if (!r->authenticate("ota", GAGGUINO_OTA_PASSWORD)) { r->requestAuthentication(); return; }
+      if (!r->authenticate("ota", GAGGUINO_OTA_PASSWORD)) { r->send(401,"text/plain","Invalid OTA password"); return; }
       WebOtaGuard guard;
       if(!guard.locked){r->send(503,"text/plain","OTA lock busy");return;}
       if(otaMode.load()!=OtaMode::ASSET_MAINTENANCE || !assetSize || assetWritten!=assetSize ||
@@ -531,7 +531,7 @@ void initWebServerControllers() {
       assetOwner=r;
     });
   server.on("/api/system/assets/finish", HTTP_POST, [](AsyncWebServerRequest *r) {
-    if (!r->authenticate("ota", GAGGUINO_OTA_PASSWORD)) { r->requestAuthentication(); return; }
+    if (!r->authenticate("ota", GAGGUINO_OTA_PASSWORD)) { r->send(401,"text/plain","Invalid OTA password"); return; }
     WebOtaGuard guard;
     if (!guard.locked) { r->send(503,"text/plain","OTA lock busy"); return; }
     if (otaMode.load()!=OtaMode::ASSET_MAINTENANCE||!assetTarget||(webOtaReboot.load() || webRecoveryExit.load()==1)){r->send(409,"text/plain","Not ready");return;}
@@ -553,7 +553,7 @@ void initWebServerControllers() {
     abortWebAsset();r->send(200,"text/plain","OK");
   });
   server.on("/api/system/assets/abort", HTTP_POST, [](AsyncWebServerRequest *r) {
-    if (!r->authenticate("ota", GAGGUINO_OTA_PASSWORD)) { r->requestAuthentication(); return; }
+    if (!r->authenticate("ota", GAGGUINO_OTA_PASSWORD)) { r->send(401,"text/plain","Invalid OTA password"); return; }
     WebOtaGuard guard;
     if (!guard.locked) { r->send(503,"text/plain","OTA lock busy"); return; }
     if (otaMode.load()!=OtaMode::ASSET_MAINTENANCE||(webOtaReboot.load() || webRecoveryExit.load()==1)){r->send(409,"text/plain","Busy");return;}
@@ -563,7 +563,7 @@ void initWebServerControllers() {
     abortWebAsset();r->send(200,"text/plain","Aborted");
   });
   server.on("/api/system/assets/reboot", HTTP_POST, [](AsyncWebServerRequest *r) {
-    if (!r->authenticate("ota", GAGGUINO_OTA_PASSWORD)) { r->requestAuthentication(); return; }
+    if (!r->authenticate("ota", GAGGUINO_OTA_PASSWORD)) { r->send(401,"text/plain","Invalid OTA password"); return; }
     WebOtaGuard guard;
     if (!guard.locked) { r->send(503,"text/plain","OTA lock busy"); return; }
     if (otaMode.load()!=OtaMode::ASSET_MAINTENANCE||assetTarget||(webOtaReboot.load() || webRecoveryExit.load()==1)){r->send(409,"text/plain","Busy");return;}
