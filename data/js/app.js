@@ -850,8 +850,8 @@
   refreshFilePickers();
   // Firmware update; the password stays in memory only.
   const otaWords={
-    uk:{rollback:"Відкотити прошивку",rollbackHint:"Попередній розділ може містити несумісну прошивку. Веб-файли та налаштування не відкочуються.",rollbackConfirm:"Вимкніть пролив і пару. Завантажити попередню прошивку? Веб-файли та налаштування залишаться поточними.",rollbackFailed:"Відкат не підтверджено",title:"Оновлення прошивки",running:"Активний розділ",next:"Розділ оновлення",space:"Доступний розмір",password:"Пароль OTA",file:"Файл прошивки (.bin)",md5:"MD5 файлу",hint:"Лише файл застосунку. Не використовуйте merged.bin або образ LittleFS. Оновлення вимикає нагрівач і помпу.",refresh:"Оновити стан",upload:"Оновити прошивку",confirm:"Перейти в режим обслуговування та оновити прошивку? Вимкніть пролив і пару.",sending:"Передавання",failed:"Помилка оновлення. Режим обслуговування може залишатися активним",reboot:"Запис підтверджено. Очікування перезапуску…",verified:"ESP32 завантажилася з нового розділу.",unknown:"Не вдалося підтвердити перезапуск. Перевірте Serial Monitor.",invalid:"Некоректний файл або розмір",states:{normal:"Готово",rejected:"Відхилено",requested:"Очікування",web_maintenance:"Веб-обслуговування",maintenance:"Arduino OTA",disabled:"Вимкнено",bench:"Стенд"}},
-    en:{rollback:"Rollback firmware",rollbackHint:"The other partition may contain incompatible firmware. Web assets and settings are not rolled back.",rollbackConfirm:"Release brew and steam switches. Boot the previous firmware? Web assets and settings remain unchanged.",rollbackFailed:"Rollback not confirmed",title:"Firmware update",running:"Active partition",next:"Update partition",space:"Available space",password:"OTA password",file:"Firmware file (.bin)",md5:"File MD5",hint:"Application binary only. Do not use merged.bin or a LittleFS image. Updating disables the heater and pump.",refresh:"Refresh status",upload:"Update firmware",confirm:"Enter maintenance and update firmware? Release brew and steam switches.",sending:"Uploading",failed:"Update failed. Maintenance may still be active",reboot:"Write confirmed. Waiting for restart…",verified:"ESP32 booted from the new partition.",unknown:"Restart not confirmed. Check Serial Monitor.",invalid:"Invalid file or size",states:{normal:"Ready",rejected:"Rejected",requested:"Pending",web_maintenance:"Web maintenance",maintenance:"Arduino OTA",disabled:"Disabled",bench:"Bench"}}
+    uk:{maintenance:"Увімкнути режим обслуговування",maintenanceHint:"Для Arduino OTA. Нагрівач і помпа вимкнені до перезапуску.",maintenanceConfirm:"Вимкніть пролив і пару. Увімкнути режим обслуговування для Arduino OTA? Для повернення до роботи потрібен перезапуск.",maintenanceActive:"Режим обслуговування активний. Можна завантажувати прошивку через Arduino IDE.",maintenanceFailed:"Не вдалося підтвердити режим обслуговування",rollback:"Відкотити прошивку",rollbackHint:"Попередній розділ може містити несумісну прошивку. Веб-файли та налаштування не відкочуються.",rollbackConfirm:"Вимкніть пролив і пару. Завантажити попередню прошивку? Веб-файли та налаштування залишаться поточними.",rollbackFailed:"Відкат не підтверджено",title:"Оновлення прошивки",running:"Активний розділ",next:"Розділ оновлення",space:"Доступний розмір",password:"Пароль OTA",file:"Файл прошивки (.bin)",md5:"MD5 файлу",hint:"Лише файл застосунку. Не використовуйте merged.bin або образ LittleFS. Оновлення вимикає нагрівач і помпу.",refresh:"Оновити стан",upload:"Оновити прошивку",confirm:"Перейти в режим обслуговування та оновити прошивку? Вимкніть пролив і пару.",sending:"Передавання",failed:"Помилка оновлення. Режим обслуговування може залишатися активним",reboot:"Запис підтверджено. Очікування перезапуску…",verified:"ESP32 завантажилася з нового розділу.",unknown:"Не вдалося підтвердити перезапуск. Перевірте Serial Monitor.",invalid:"Некоректний файл або розмір",states:{normal:"Готово",rejected:"Відхилено",requested:"Очікування",web_maintenance:"Веб-обслуговування",maintenance:"Arduino OTA",asset_maintenance:"Обслуговування веб-файлів",rollback_maintenance:"Відкат прошивки",disabled:"Вимкнено",bench:"Стенд"}},
+    en:{maintenance:"Enter maintenance mode",maintenanceHint:"For Arduino OTA. Heater and pump remain disabled until restart.",maintenanceConfirm:"Release brew and steam switches. Enter maintenance for Arduino OTA? A restart is required to resume operation.",maintenanceActive:"Maintenance mode active. Firmware can be uploaded from Arduino IDE.",maintenanceFailed:"Maintenance mode not confirmed",rollback:"Rollback firmware",rollbackHint:"The other partition may contain incompatible firmware. Web assets and settings are not rolled back.",rollbackConfirm:"Release brew and steam switches. Boot the previous firmware? Web assets and settings remain unchanged.",rollbackFailed:"Rollback not confirmed",title:"Firmware update",running:"Active partition",next:"Update partition",space:"Available space",password:"OTA password",file:"Firmware file (.bin)",md5:"File MD5",hint:"Application binary only. Do not use merged.bin or a LittleFS image. Updating disables the heater and pump.",refresh:"Refresh status",upload:"Update firmware",confirm:"Enter maintenance and update firmware? Release brew and steam switches.",sending:"Uploading",failed:"Update failed. Maintenance may still be active",reboot:"Write confirmed. Waiting for restart…",verified:"ESP32 booted from the new partition.",unknown:"Restart not confirmed. Check Serial Monitor.",invalid:"Invalid file or size",states:{normal:"Ready",rejected:"Rejected",requested:"Pending",web_maintenance:"Web maintenance",maintenance:"Arduino OTA",asset_maintenance:"Web asset maintenance",rollback_maintenance:"Firmware rollback",disabled:"Disabled",bench:"Bench"}}
   };
   if($("otaForm")){
     let otaData=null,otaBusy=false;
@@ -862,6 +862,7 @@
       $("otaState").textContent=otaData?(ow().states[otaData.state]||otaData.state):"—";
       $("otaUpload").disabled=otaBusy||!otaData||!otaData.ready||!["normal","rejected","web_maintenance"].includes(otaData.state);
       $("otaRefresh").disabled=otaBusy;
+      if($("otaMaintenance"))$("otaMaintenance").disabled=otaBusy||!otaData||otaData.apiVersion!==3||!otaData.ready||!["normal","rejected"].includes(otaData.state);
       if($("otaRollback"))$("otaRollback").disabled=otaBusy||!otaData||otaData.rollbackApiVersion!==1||!otaData.ready||!["normal","rejected"].includes(otaData.state);
       for(const id of ["otaPassword","otaFile"])$(id).disabled=otaBusy;
     }
@@ -877,6 +878,26 @@
       otaLabels();
     }
     $("otaRefresh").addEventListener("click",otaRefresh);
+    if($("otaMaintenance"))$("otaMaintenance").addEventListener("click",async()=>{
+      if(otaBusy||!otaData||!["normal","rejected"].includes(otaData.state))return;
+      if(!$("otaPassword").reportValidity()||!confirm(ow().maintenanceConfirm))return;
+      const auth="Basic "+btoa(String.fromCharCode(...new TextEncoder().encode("ota:"+$("otaPassword").value)));
+      $("otaPassword").value="";
+      otaBusy=true;otaLabels();
+      try{
+        const r=await fetch("/api/system/ota/maintenance",{method:"POST",headers:{Authorization:auth},signal:AbortSignal.timeout(10000)});
+        if(r.status!==202)throw Error("HTTP "+r.status);
+        let active=false;
+        for(let i=0;i<20;i++){
+          await sleep(250);
+          const d=await otaRead();
+          if(d.state==="maintenance"){active=true;break;}
+          if(d.state==="rejected")throw Error(ow().states.rejected);
+        }
+        $("otaResult").textContent=active?ow().maintenanceActive:ow().maintenanceFailed;
+      }catch(e){$("otaResult").textContent=ow().maintenanceFailed+" ("+e.message+")";}
+      finally{otaBusy=false;await otaRefresh();}
+    });
     if($("otaRollback"))$("otaRollback").addEventListener("click",async()=>{
       if(otaBusy||!otaData||otaData.rollbackApiVersion!==1)return;
       if(!$("otaPassword").reportValidity()||!confirm(ow().rollbackConfirm))return;
