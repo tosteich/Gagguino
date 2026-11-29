@@ -235,7 +235,20 @@ void loop() {
     pendingWebReboot.store(false);
     if (otaMode.load() == OtaMode::ASSET_MAINTENANCE) { pollWebAsset(shotArchive.filesystemMutex()); webOtaPoll(); }
     else if (otaMode.load() == OtaMode::WEB_MAINTENANCE || otaMode.load() == OtaMode::ROLLBACK_MAINTENANCE) webOtaPoll();
-    else firmwareOtaPoll(otaPartitionsReady);
+    else if (maintenanceExitState.load()==1) {
+      // ArduinoOTA.handle() runs synchronously in this same loop.
+      // Never restart from the async HTTP task or during a flash write.
+      if (firmwareOtaStarted) { ArduinoOTA.end(); firmwareOtaStarted=false; }
+      delay(300);
+      if (Update.isRunning() || digitalRead(BUTTON_PIN)==LOW ||
+          digitalRead(STEAM_BUTTON_PIN)==LOW || publishedBoilerOvertempTrip.load()) {
+        maintenanceExitState.store(2);
+        Serial.println("OTA: maintenance exit refused; outputs remain inhibited");
+      } else {
+        Serial.println("OTA: manual maintenance exit; restarting");
+        ESP.restart();
+      }
+    } else firmwareOtaPoll(otaPartitionsReady);
     delay(2);
     return;
   }
