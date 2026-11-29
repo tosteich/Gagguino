@@ -176,6 +176,24 @@
                 <button type="button" class="btn secondary" id="otaRecoveryExit" hidden disabled data-ota="exitMaintenance">Вийти та перезапустити</button><p id="otaResult" class="muted" role="status" aria-live="polite"></p><p id="otaDiagnostics" class="muted" role="status"></p>
               </form>
             </article>
+            <article class="card mqtt-card update-card" id="wifiCard">
+              <div class="mqtt-heading"><h2><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M2 8a16 16 0 0 1 20 0M5 12a11 11 0 0 1 14 0M9 16a5 5 0 0 1 6 0"/><circle cx="12" cy="20" r="1"/></svg>Wi-Fi</h2><span id="wifiState" class="status-badge mqtt-state">—</span></div>
+              <div class="update-partitions">
+                <div class="storage-stat"><span data-wifi="network">Поточна мережа</span><strong id="wifiCurrent">—</strong></div>
+                <div class="storage-stat"><span data-wifi="ip">IP-адреса</span><strong id="wifiIp">—</strong></div>
+                <div class="storage-stat"><span data-wifi="signal">Сигнал</span><strong id="wifiSignal">—</strong></div>
+              </div>
+              <form id="wifiForm" autocomplete="off">
+                <div class="mqtt-fields">
+                  <div><label for="wifiOta" data-wifi="ota">Пароль OTA</label><input id="wifiOta" type="password" required autocomplete="new-password"></div>
+                  <div><label for="wifiSsid" data-wifi="ssid">Назва мережі (SSID)</label><input id="wifiSsid" maxlength="32" required autocomplete="off" spellcheck="false" autocapitalize="none" list="wifiNetworks"><datalist id="wifiNetworks"></datalist></div>
+                  <div><label for="wifiPassword" data-wifi="password">Пароль мережі</label><input id="wifiPassword" type="password" maxlength="64" autocomplete="new-password"><small data-wifi="passwordHint">Для відкритої мережі залиште порожнім.</small></div>
+                </div>
+                <p class="hint" data-wifi="hint">Зміна мережі може перервати з'єднання. Для відновлення підключіться до Gagguino-Setup-XXXX з паролем OTA та відкрийте http://192.168.4.1/wifi-setup.</p>
+                <div class="mqtt-actions"><button class="btn secondary" type="button" id="wifiScan" disabled data-wifi="scan">Сканувати мережі</button><button class="btn primary" type="submit" id="wifiSave" disabled data-wifi="save">Підключити та зберегти</button></div>
+                <p id="wifiResult" role="status" class="muted"></p>
+              </form>
+            </article>
             <article class="card mqtt-card">
               <div class="mqtt-heading">
                 <h2><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 10 9-7 9 7v10H3z"/><path d="M8 16h8M10 13l2-2 2 2"/><circle cx="12" cy="16" r="1"/></svg>Home Assistant / MQTT</h2>
