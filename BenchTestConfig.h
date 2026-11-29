@@ -17,3 +17,6 @@
 // USB-only replacement of individual LittleFS web assets, no formatting.
 // Enable solely on a disconnected, USB-powered ESP32 development board.
 // #define GAGGUINO_USB_WEB_UPDATE
+
+// Isolated USB-only firmware OTA test. Normal machine control is disabled.
+// #define GAGGUINO_OTA_BENCH
