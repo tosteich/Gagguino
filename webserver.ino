@@ -312,7 +312,7 @@ void initWebServerControllers() {
       String(ESP.getSketchSize()) + "}";
 #ifdef GAGGUINO_OTA_MAINTENANCE
     json.remove(json.length()-1);
-    json += ",\"rollbackApiVersion\":1,\"rollbackError\":" + String(rollbackError.load()) + ",\"maintenanceExitApiVersion\":1,\"maintenanceExitState\":" + String((unsigned)maintenanceExitState.load()) + ",\"manualApiVersion\":1,\"manualExitRejected\":" + (manualExitRejected.load()?"true":"false") + ",\"manualRejectReason\":" + String((unsigned)manualRejectReason.load()) + "}";
+    json += ",\"rollbackApiVersion\":1,\"rollbackError\":" + String(rollbackError.load()) + ",\"maintenanceExitApiVersion\":1,\"maintenanceExitState\":" + String((unsigned)maintenanceExitState.load()) + ",\"manualApiVersion\":1,\"manualExitRejected\":" + (manualExitRejected.load()?"true":"false") + ",\"manualRejectReason\":" + String((unsigned)manualRejectReason.load()) + ",\"webRecoveryApiVersion\":1,\"webRecoveryExit\":" + String((unsigned)webRecoveryExit.load()) + ",\"webOtaActive\":" + (webOtaActive.load()?"true":"false") + ",\"assetActive\":" + (assetActive.load()?"true":"false") + ",\"webRestartPending\":" + (webOtaReboot.load()?"true":"false") + ",\"webOtaError\":" + String(webOtaError.load()) + ",\"webOtaUpdateError\":" + String(webOtaUpdateError.load()) + ",\"webOtaReceived\":" + String(webOtaReceived.load()) + ",\"webOtaExpected\":" + String(webOtaExpected.load()) + ",\"assetError\":" + String(assetError.load()) + ",\"assetReceived\":" + String(assetReceived.load()) + ",\"assetExpected\":" + String(assetExpected.load()) + "}";
 #endif
     auto* response = request->beginResponse(200, "application/json", json);
     response->addHeader("Cache-Control", "no-store");
@@ -357,6 +357,18 @@ void initWebServerControllers() {
     }
     r->send(202,"text/plain","Restart requested");
   });
+  server.on("/api/system/ota/web-exit", HTTP_POST, [](AsyncWebServerRequest *r) {
+    if (!r->authenticate("ota", GAGGUINO_OTA_PASSWORD)) { r->requestAuthentication(); return; }
+    WebOtaGuard guard;
+    if(!guard.locked){r->send(503,"text/plain","OTA lock busy");return;}
+    const OtaMode mode=otaMode.load();
+    if((mode!=OtaMode::WEB_MAINTENANCE && mode!=OtaMode::ASSET_MAINTENANCE && mode!=OtaMode::ROLLBACK_MAINTENANCE) ||
+       webOtaSize || assetTarget || Update.isRunning() || webOtaReboot.load() || webRecoveryExit.load()==1){
+      r->send(409,"text/plain","Transfer or restart active, or wrong maintenance mode");return;
+    }
+    webRecoveryExit.store(1);
+    r->send(202,"text/plain","Recovery restart requested");
+  });
   server.on("/api/system/ota/web-maintenance", HTTP_POST, [](AsyncWebServerRequest *request) {
     if (!request->authenticate("ota", GAGGUINO_OTA_PASSWORD)) {
       request->requestAuthentication();
@@ -388,7 +400,7 @@ void initWebServerControllers() {
     if (!r->authenticate("ota", GAGGUINO_OTA_PASSWORD)) { r->requestAuthentication(); return; }
     WebOtaGuard guard;
     if (!guard.locked) { r->send(503,"text/plain","OTA lock busy"); return; }
-    if (otaMode.load()!=OtaMode::WEB_MAINTENANCE || webOtaReboot.load() || webOtaSize) {
+    if (otaMode.load()!=OtaMode::WEB_MAINTENANCE || (webOtaReboot.load() || webRecoveryExit.load()==1) || webOtaSize) {
       r->send(409,"text/plain","Not ready or busy"); return;
     }
     if (!r->hasParam("size") || !r->hasParam("md5")) { r->send(400,"text/plain","Missing size or MD5"); return; }
@@ -398,8 +410,9 @@ void initWebServerControllers() {
     for (size_t i=0;i<md5.length();++i) if (!isxdigit((unsigned char)md5[i])) { r->send(400,"text/plain","Invalid MD5"); return; }
     size_t size=raw.toInt();
     const esp_partition_t* next=esp_ota_get_next_update_partition(nullptr);
+    webOtaReceived.store(0); webOtaExpected.store(size); webOtaError.store(0); webOtaUpdateError.store(0);
     if (!next || size<1024 || size>next->size || !Update.begin(size,U_FLASH) || !Update.setMD5(md5.c_str())) {
-      webOtaAbort(); r->send(400,"text/plain","Cannot begin firmware update"); return;
+      recordWebOtaError(6); webOtaAbort(); r->send(400,"text/plain","Cannot begin firmware update"); return;
     }
     webOtaOwner=nullptr; webOtaSize=size; webOtaWritten=0; webOtaLast=millis(); webOtaActive.store(true);
     r->send(200,"text/plain","Ready");
@@ -412,8 +425,9 @@ void initWebServerControllers() {
       WebOtaGuard guard;
       if(!guard.locked){r->send(503,"text/plain","OTA lock busy");return;}
       if(otaMode.load()!=OtaMode::WEB_MAINTENANCE || !webOtaSize || webOtaWritten!=webOtaSize ||
-          r->contentLength()!=webOtaSize || webOtaReboot.load() || webOtaOwner!=r){
-        r->send(409,"text/plain","Stream incomplete or rejected");return;
+          r->contentLength()!=webOtaSize || (webOtaReboot.load() || webRecoveryExit.load()==1) || webOtaOwner!=r){
+        if(webOtaSize && webOtaOwner==r){recordWebOtaError(3);webOtaAbort();}
+        r->send(409,"text/plain","Firmware stream incomplete or rejected");return;
       }
       Serial.printf("ota stream complete: %u bytes, free heap %u\n",(unsigned)webOtaWritten,(unsigned)ESP.getFreeHeap());
       r->send(200,"text/plain",String(webOtaWritten));
@@ -422,23 +436,24 @@ void initWebServerControllers() {
       if (!r->authenticate("ota", GAGGUINO_OTA_PASSWORD)) return;
       WebOtaGuard guard;
       if(!guard.locked)return;
-      if(otaMode.load()!=OtaMode::WEB_MAINTENANCE || !webOtaSize || webOtaReboot.load() ||
+      if(otaMode.load()!=OtaMode::WEB_MAINTENANCE || !webOtaSize || (webOtaReboot.load() || webRecoveryExit.load()==1) ||
          total!=webOtaSize || index!=webOtaWritten || len>webOtaSize-webOtaWritten ||
          (index!=0 && webOtaOwner!=r))return;
       if(index==0) {
         if(webOtaOwner)return;
         Serial.printf("ota stream start: %u bytes, free heap %u\n",(unsigned)total,(unsigned)ESP.getFreeHeap());
       }
-      if(Update.write(data,len)!=len){Update.printError(Serial);webOtaAbort();return;}
-      webOtaWritten+=len;webOtaLast=millis();
+      if(Update.write(data,len)!=len){Update.printError(Serial);recordWebOtaError(2);webOtaAbort();return;}
+      webOtaWritten+=len;webOtaReceived.store(webOtaWritten);webOtaLast=millis();
       webOtaOwner=r;
     });
   server.on("/api/system/ota/finish", HTTP_POST, [](AsyncWebServerRequest *r) {
     if (!r->authenticate("ota", GAGGUINO_OTA_PASSWORD)) { r->requestAuthentication(); return; }
     WebOtaGuard guard;
     if (!guard.locked) { r->send(503,"text/plain","OTA lock busy"); return; }
-    if (otaMode.load()!=OtaMode::WEB_MAINTENANCE || !webOtaSize || webOtaReboot.load()) { r->send(409,"text/plain","Not ready"); return; }
-    if (webOtaWritten!=webOtaSize || !Update.end()) { Update.printError(Serial); webOtaAbort(); r->send(400,"text/plain","Incomplete or invalid image"); return; }
+    if (otaMode.load()!=OtaMode::WEB_MAINTENANCE || !webOtaSize || (webOtaReboot.load() || webRecoveryExit.load()==1)) { r->send(409,"text/plain","Not ready"); return; }
+    if (webOtaWritten!=webOtaSize) { recordWebOtaError(3); webOtaAbort(); r->send(400,"text/plain","Incomplete image"); return; }
+    if (!Update.end()) { Update.printError(Serial); recordWebOtaError(4); webOtaAbort(); r->send(400,"text/plain","Image validation failed"); return; }
     Serial.printf("Web OTA: verified %u bytes; reboot scheduled; heap=%u\n",(unsigned)webOtaWritten,(unsigned)ESP.getFreeHeap());
     webOtaOwner=nullptr; webOtaActive.store(false); webOtaSize=webOtaWritten=0;
     r->send(200,"text/plain","OK");
@@ -448,7 +463,8 @@ void initWebServerControllers() {
     if (!r->authenticate("ota", GAGGUINO_OTA_PASSWORD)) { r->requestAuthentication(); return; }
     WebOtaGuard guard;
     if (!guard.locked) { r->send(503,"text/plain","OTA lock busy"); return; }
-    if (otaMode.load()!=OtaMode::WEB_MAINTENANCE || webOtaReboot.load()) { r->send(409,"text/plain","Not ready"); return; }
+    if (otaMode.load()!=OtaMode::WEB_MAINTENANCE || (webOtaReboot.load() || webRecoveryExit.load()==1)) { r->send(409,"text/plain","Not ready"); return; }
+    if(webOtaSize && !webOtaError.load())recordWebOtaError(5);
     webOtaAbort(); r->send(200,"text/plain","Aborted");
   });
   server.on("/api/system/assets/maintenance", HTTP_POST, [](AsyncWebServerRequest *r) {
@@ -462,7 +478,7 @@ void initWebServerControllers() {
     if (!r->authenticate("ota", GAGGUINO_OTA_PASSWORD)) { r->requestAuthentication(); return; }
     WebOtaGuard guard;
     if (!guard.locked) { r->send(503,"text/plain","OTA lock busy"); return; }
-    if (otaMode.load()!=OtaMode::ASSET_MAINTENANCE || assetTarget || webOtaReboot.load()) { r->send(409,"text/plain","Busy"); return; }
+    if (otaMode.load()!=OtaMode::ASSET_MAINTENANCE || assetTarget || (webOtaReboot.load() || webRecoveryExit.load()==1)) { r->send(409,"text/plain","Busy"); return; }
     if(!r->hasParam("key")||!r->hasParam("size")||!r->hasParam("md5")) { r->send(400,"text/plain","Missing metadata"); return; }
     const char* target=webAssetPath(r->getParam("key")->value());
     String raw=r->getParam("size")->value(),md5=r->getParam("md5")->value();
@@ -472,10 +488,11 @@ void initWebServerControllers() {
     size_t size=raw.toInt();
     AssetFsGuard fs(shotArchive.filesystemMutex());
     if(!fs.locked){r->send(503,"text/plain","Filesystem busy");return;}
-    if(!size||size>131072||LittleFS.totalBytes()<LittleFS.usedBytes()+size+16384){r->send(400,"text/plain","Size or free space");return;}
+    assetReceived.store(0);assetExpected.store(size);assetError.store(0);
+    if(!size||size>131072||LittleFS.totalBytes()<LittleFS.usedBytes()+size+16384){recordAssetError(6);r->send(400,"text/plain","Size or free space");return;}
     LittleFS.remove("/asset-upload.tmp");
     File file=LittleFS.open("/asset-upload.tmp","w");
-    if(!file){r->send(500,"text/plain","Cannot stage file");return;}
+    if(!file){recordAssetError(9);r->send(500,"text/plain","Cannot stage file");return;}
     file.close();md5.toLowerCase();assetMd5=md5;assetOwner=nullptr;assetTarget=target;assetSize=size;assetWritten=0;assetLast=millis();assetActive.store(true);
     r->send(200,"text/plain","Ready");
   });
@@ -487,8 +504,9 @@ void initWebServerControllers() {
       WebOtaGuard guard;
       if(!guard.locked){r->send(503,"text/plain","OTA lock busy");return;}
       if(otaMode.load()!=OtaMode::ASSET_MAINTENANCE || !assetSize || assetWritten!=assetSize ||
-          r->contentLength()!=assetSize || webOtaReboot.load() || assetOwner!=r){
-        r->send(409,"text/plain","Stream incomplete or rejected");return;
+          r->contentLength()!=assetSize || (webOtaReboot.load() || webRecoveryExit.load()==1) || assetOwner!=r){
+        if(assetTarget && assetOwner==r){recordAssetError(3);}
+        r->send(409,"text/plain","Asset stream incomplete or rejected");return;
       }
       Serial.printf("assets stream complete: %u bytes, free heap %u\n",(unsigned)assetWritten,(unsigned)ESP.getFreeHeap());
       r->send(200,"text/plain",String(assetWritten));
@@ -497,7 +515,7 @@ void initWebServerControllers() {
       if (!r->authenticate("ota", GAGGUINO_OTA_PASSWORD)) return;
       WebOtaGuard guard;
       if(!guard.locked)return;
-      if(otaMode.load()!=OtaMode::ASSET_MAINTENANCE || !assetSize || webOtaReboot.load() ||
+      if(otaMode.load()!=OtaMode::ASSET_MAINTENANCE || !assetSize || (webOtaReboot.load() || webRecoveryExit.load()==1) ||
          total!=assetSize || index!=assetWritten || len>assetSize-assetWritten ||
          (index!=0 && assetOwner!=r))return;
       if(index==0) {
@@ -505,32 +523,32 @@ void initWebServerControllers() {
         Serial.printf("assets stream start: %u bytes, free heap %u\n",(unsigned)total,(unsigned)ESP.getFreeHeap());
       }
       AssetFsGuard fs(shotArchive.filesystemMutex());
-      if(!fs.locked)return;
+      if(!fs.locked){recordAssetError(8);return;}
       File file=LittleFS.open("/asset-upload.tmp","a");
-      if(!file||file.write(data,len)!=len){file.close();abortWebAsset();return;}
+      if(!file||file.write(data,len)!=len){file.close();recordAssetError(9);abortWebAsset();return;}
       file.close();
-      assetWritten+=len;assetLast=millis();
+      assetWritten+=len;assetReceived.store(assetWritten);assetLast=millis();
       assetOwner=r;
     });
   server.on("/api/system/assets/finish", HTTP_POST, [](AsyncWebServerRequest *r) {
     if (!r->authenticate("ota", GAGGUINO_OTA_PASSWORD)) { r->requestAuthentication(); return; }
     WebOtaGuard guard;
     if (!guard.locked) { r->send(503,"text/plain","OTA lock busy"); return; }
-    if (otaMode.load()!=OtaMode::ASSET_MAINTENANCE||!assetTarget||webOtaReboot.load()){r->send(409,"text/plain","Not ready");return;}
+    if (otaMode.load()!=OtaMode::ASSET_MAINTENANCE||!assetTarget||(webOtaReboot.load() || webRecoveryExit.load()==1)){r->send(409,"text/plain","Not ready");return;}
     AssetFsGuard fs(shotArchive.filesystemMutex());
     if(!fs.locked){r->send(503,"text/plain","Filesystem busy");return;}
     File file=LittleFS.open("/asset-upload.tmp","r");
-    if(!file||assetWritten!=assetSize||file.size()!=assetSize){file.close();abortWebAsset();r->send(400,"text/plain","Incomplete");return;}
+    if(!file||assetWritten!=assetSize||file.size()!=assetSize){file.close();recordAssetError(3);abortWebAsset();r->send(400,"text/plain","Incomplete");return;}
     MD5Builder hash;hash.begin();uint8_t buf[512];size_t checked=0;
     while(checked<assetSize){size_t n=file.read(buf,sizeof(buf));if(!n)break;hash.add(buf,n);checked+=n;}
     file.close();hash.calculate();
-    if(checked!=assetSize||hash.toString()!=assetMd5){abortWebAsset();r->send(400,"text/plain","MD5 mismatch");return;}
+    if(checked!=assetSize||hash.toString()!=assetMd5){recordAssetError(4);abortWebAsset();r->send(400,"text/plain","MD5 mismatch");return;}
     String backup=String(assetTarget)+".bak";
-    if(!LittleFS.exists(assetTarget)&&LittleFS.exists(backup)&&!LittleFS.rename(backup,assetTarget)){abortWebAsset();r->send(500,"text/plain","Recovery failed");return;}
-    if(LittleFS.exists(backup)&&!LittleFS.remove(backup)){abortWebAsset();r->send(500,"text/plain","Backup cleanup failed");return;}
+    if(!LittleFS.exists(assetTarget)&&LittleFS.exists(backup)&&!LittleFS.rename(backup,assetTarget)){recordAssetError(9);abortWebAsset();r->send(500,"text/plain","Recovery failed");return;}
+    if(LittleFS.exists(backup)&&!LittleFS.remove(backup)){recordAssetError(9);abortWebAsset();r->send(500,"text/plain","Backup cleanup failed");return;}
     bool hadOld=LittleFS.exists(assetTarget);
-    if(hadOld&&!LittleFS.rename(assetTarget,backup)){abortWebAsset();r->send(500,"text/plain","Backup failed");return;}
-    if(!LittleFS.rename("/asset-upload.tmp",assetTarget)){if(hadOld)LittleFS.rename(backup,assetTarget);abortWebAsset();r->send(500,"text/plain","Install failed");return;}
+    if(hadOld&&!LittleFS.rename(assetTarget,backup)){recordAssetError(9);abortWebAsset();r->send(500,"text/plain","Backup failed");return;}
+    if(!LittleFS.rename("/asset-upload.tmp",assetTarget)){if(hadOld)LittleFS.rename(backup,assetTarget);recordAssetError(9);abortWebAsset();r->send(500,"text/plain","Install failed");return;}
     Serial.printf("Web asset OTA: installed %s (%u bytes); heap=%u\n",assetTarget,(unsigned)assetWritten,(unsigned)ESP.getFreeHeap());
     abortWebAsset();r->send(200,"text/plain","OK");
   });
@@ -538,16 +556,17 @@ void initWebServerControllers() {
     if (!r->authenticate("ota", GAGGUINO_OTA_PASSWORD)) { r->requestAuthentication(); return; }
     WebOtaGuard guard;
     if (!guard.locked) { r->send(503,"text/plain","OTA lock busy"); return; }
-    if (otaMode.load()!=OtaMode::ASSET_MAINTENANCE||webOtaReboot.load()){r->send(409,"text/plain","Busy");return;}
+    if (otaMode.load()!=OtaMode::ASSET_MAINTENANCE||(webOtaReboot.load() || webRecoveryExit.load()==1)){r->send(409,"text/plain","Busy");return;}
     AssetFsGuard fs(shotArchive.filesystemMutex());
     if(!fs.locked){r->send(503,"text/plain","Filesystem busy");return;}
+    if(assetTarget && !assetError.load())recordAssetError(5);
     abortWebAsset();r->send(200,"text/plain","Aborted");
   });
   server.on("/api/system/assets/reboot", HTTP_POST, [](AsyncWebServerRequest *r) {
     if (!r->authenticate("ota", GAGGUINO_OTA_PASSWORD)) { r->requestAuthentication(); return; }
     WebOtaGuard guard;
     if (!guard.locked) { r->send(503,"text/plain","OTA lock busy"); return; }
-    if (otaMode.load()!=OtaMode::ASSET_MAINTENANCE||assetTarget||webOtaReboot.load()){r->send(409,"text/plain","Busy");return;}
+    if (otaMode.load()!=OtaMode::ASSET_MAINTENANCE||assetTarget||(webOtaReboot.load() || webRecoveryExit.load()==1)){r->send(409,"text/plain","Busy");return;}
     r->send(200,"text/plain","Restarting");webOtaRebootAt.store(millis()+1500);webOtaReboot.store(true);
   });
 #endif
