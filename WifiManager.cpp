@@ -6,6 +6,7 @@
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 #include <freertos/queue.h>
+#include <freertos/semphr.h>
 #include "BenchTestConfig.h"
 #if __has_include("FirmwareOtaLocal.h")
 #include "FirmwareOtaLocal.h"
@@ -16,7 +17,39 @@ struct Credentials { char ssid[33]; char password[65]; };
 Credentials saved{};
 QueueHandle_t commands=nullptr;
 std::atomic<bool> apActive{false}, busy{false};
+std::atomic<unsigned> scanState{0}; // idle, queued/running, complete, failed
+SemaphoreHandle_t scanMutex=nullptr;
+String scanJson="[]";
+uint32_t scanStarted=0;
+uint32_t lastApAttempt=0;
 std::atomic<unsigned> result{0}; // 0 idle, 1 testing, 2 saved, 3 failed, 4 storage error
+String jsonString(const String& value){
+  String out="\"";
+  for(size_t i=0;i<value.length();++i){
+    unsigned char c=value[i];
+    if(c=='"' || c=='\\'){out+='\\';out+=(char)c;}
+    else if(c<32){char b[7];snprintf(b,sizeof(b),"\\u%04x",(unsigned)c);out+=b;}
+    else out+=(char)c;
+  }
+  out+='"';return out;
+}
+void finishScan(int n){
+  String list="[";
+  if(n>=0){
+    for(int i=0;i<n && i<32;++i){
+      if(i)list+=",";
+      list+=String("{\"ssid\":")+jsonString(WiFi.SSID(i))+",\"rssi\":"+WiFi.RSSI(i)+
+        ",\"open\":"+(WiFi.encryptionType(i)==WIFI_AUTH_OPEN?"true":"false")+"}";
+    }
+  }
+  list+="]";
+  WiFi.scanDelete();
+  if(scanMutex && xSemaphoreTake(scanMutex,pdMS_TO_TICKS(100))==pdTRUE){
+    scanJson=list;xSemaphoreGive(scanMutex);
+    scanState.store(n>=0?2:3);
+  }else scanState.store(3);
+  busy.store(false);
+}
 bool valid(const Credentials& c) {
   size_t n=strnlen(c.ssid,sizeof(c.ssid)), p=strnlen(c.password,sizeof(c.password));
   return n>0 && n<=32 && (p==0 || (p>=8 && p<=63) ||
@@ -82,11 +115,27 @@ void networkWorker(void*){
   load();
   connect(saved);
   uint32_t offlineSince=millis(),lastAttempt=offlineSince,completedAt=0;
-  bool wasConnected=false,testing=false,grace=false;
+  bool wasConnected=false,testing=false,grace=false,scanning=false;
   Credentials candidate{};
   for(;;){
     uint32_t now=millis();
-    if(!testing && commands && xQueueReceive(commands,&candidate,0)==pdTRUE){
+    if(!scanning && !testing && scanState.load()==1){
+      if(!apActive.load()){scanState.store(3);busy.store(false);}
+      else{
+        scanStarted=now;
+        int n=WiFi.scanNetworks(true,false);
+        if(n==WIFI_SCAN_RUNNING)scanning=true;
+        else finishScan(n);
+      }
+    }
+    if(scanning){
+      int n=WiFi.scanComplete();
+      if(n!=WIFI_SCAN_RUNNING || uint32_t(now-scanStarted)>=20000){
+        if(n==WIFI_SCAN_RUNNING){esp_wifi_scan_stop();n=-1;}
+        finishScan(n);scanning=false;
+      }
+    }
+    if(!scanning && !testing && commands && xQueueReceive(commands,&candidate,0)==pdTRUE){
       if(!apActive.load() && !startAP()){
         result.store(3);busy.store(false);
       }else{
@@ -114,12 +163,12 @@ void networkWorker(void*){
       if(connected){
         if(!wasConnected){Serial.print("WiFi: connected IP=");Serial.println(WiFi.localIP());
           configTime(0,0,"pool.ntp.org","time.google.com");}
-        if(apActive.load() && (!grace || uint32_t(now-completedAt)>=15000))stopAP();
+        if(apActive.load() && !busy.load() && !scanning && (!grace || uint32_t(now-completedAt)>=15000))stopAP();
       }else{
         if(wasConnected){offlineSince=now;lastAttempt=now;}
         if(!apActive.load() && (!valid(saved)||uint32_t(now-offlineSince)>=30000)
-            && uint32_t(now-lastAttempt)>=1000)startAP();
-        if(valid(saved)&&uint32_t(now-lastAttempt)>=30000){connect(saved);lastAttempt=now;}
+            && uint32_t(now-lastApAttempt)>=5000){lastApAttempt=now;startAP();}
+        if(!busy.load() && !scanning && valid(saved)&&uint32_t(now-lastAttempt)>=30000){connect(saved);lastAttempt=now;}
       }
     }
     wasConnected=connected;
@@ -134,20 +183,34 @@ bool authorized(AsyncWebServerRequest* r){
   return false;
 #endif
 }
-const char portal[] PROGMEM=R"HTML(<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Gagguino Wi-Fi</title><style>body{background:#16191e;color:#eee;font:16px system-ui;max-width:420px;margin:40px auto;padding:20px}input,button{box-sizing:border-box;width:100%;padding:12px;margin:8px 0;border-radius:8px;border:1px solid #777;background:#252a31;color:#eee}button{background:#a87351}small{color:#bbb}</style><h1>Gagguino Wi-Fi</h1><form id="f"><label>Network name (SSID)<input id="s" required maxlength="32"></label><label>Network password<input id="p" type="password" maxlength="64"></label><label>OTA password<input id="a" type="password" required></label><button>Connect and save</button></form><p id="status"></p><small>Stay connected to the setup network. A successful connection closes it after 15 seconds.</small><script>
-const el=id=>document.getElementById(id);let auth="";
-el("f").onsubmit=async e=>{e.preventDefault();try{
-auth="Basic "+btoa(String.fromCharCode(...new TextEncoder().encode("ota:"+el("a").value)));
-const r=await fetch("/api/wifi/setup",{method:"POST",headers:{Authorization:auth},body:new URLSearchParams({ssid:el("s").value,password:el("p").value})});
-el("p").value="";el("a").value="";
-if(r.status!==202)throw Error(await r.text());
-el("status").textContent="Testing connection...";
-for(let i=0;i<40;i++){await new Promise(r=>setTimeout(r,1000));const x=await fetch("/api/wifi/setup",{headers:{Authorization:auth},cache:"no-store"});if(!x.ok)throw Error(await x.text());const d=await x.json();if(d.result===2){el("status").textContent="Saved. Connect to your home network. Device IP: "+d.ip;break;}if(d.result===3||d.result===4){el("status").textContent="Connection or storage failed. Previous settings retained.";break;}}
-}catch(e){el("status").textContent=e.message;}finally{auth="";}};
-</script></html>)HTML";
+const char portal[] PROGMEM=R"HTML(<!doctype html><html lang="uk"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Gagguino Wi-Fi</title><style>body{background:#16191e;color:#eee;font:16px system-ui;max-width:420px;margin:24px auto;padding:20px}input,button,select{box-sizing:border-box;width:100%;padding:12px;margin:8px 0;border-radius:8px;border:1px solid #777;background:#252a31;color:#eee}button{background:#a87351}button:disabled{opacity:.55}small{color:#bbb}header{display:flex;align-items:center;justify-content:space-between}header select{width:auto}</style></head><body><header><h1>Gagguino Wi-Fi</h1><select id="lang" aria-label="Language"><option value="uk">UK</option><option value="en">EN</option></select></header><form id="f"><label><span id="la"></span><input id="a" type="password" required autocomplete="off"></label><button type="button" id="scan"></button><select id="net" hidden></select><label><span id="ls"></span><input id="s" required maxlength="32"></label><label><span id="lp"></span><input id="p" type="password" maxlength="64"></label><button id="save"></button></form><p id="status" role="status"></p><small id="hint"></small><script>
+const el=id=>document.getElementById(id);
+const words={
+uk:{la:"Пароль OTA",ls:"Назва мережі (SSID)",lp:"Пароль мережі",scan:"Сканувати мережі",save:"Підключити та зберегти",hint:"Залишайтеся в мережі налаштування. Після успішного збереження точка доступу вимкнеться через 15 секунд.",scanning:"Сканування...",choose:"Оберіть мережу або введіть SSID вручну",none:"Мережі не знайдено. Введіть SSID вручну.",testing:"Перевірка підключення...",saved:"Збережено. Підключіться до домашньої мережі. IP: ",failed:"Не вдалося підключитися або зберегти. Попередні налаштування збережено.",auth:"Неправильний пароль OTA",busy:"Інша операція триває",invalid:"Некоректні налаштування",error:"Помилка мережі або тайм-аут",scanError:"Не вдалося сканувати мережі"},
+en:{la:"OTA password",ls:"Network name (SSID)",lp:"Network password",scan:"Scan networks",save:"Connect and save",hint:"Stay connected to the setup network. A successful save closes it after 15 seconds.",scanning:"Scanning...",choose:"Select a network or enter SSID manually",none:"No networks found. Enter SSID manually.",testing:"Testing connection...",saved:"Saved. Connect to your home network. IP: ",failed:"Connection or storage failed. Previous settings retained.",auth:"Incorrect OTA password",busy:"Another operation is active",invalid:"Invalid settings",error:"Network error or timeout",scanError:"Network scan failed"}};
+let language="uk",networks=[],running=false,statusKey="",statusExtra="";
+const w=()=>words[language];
+function status(k,extra=""){statusKey=k;statusExtra=extra;el("status").textContent=w()[k]+extra;}
+function renderNetworks(){const select=el("net");select.replaceChildren(new Option(w().choose,""));networks.forEach((n,i)=>{if(n.ssid)select.add(new Option(n.ssid+" ("+n.rssi+" dBm"+(n.open?" · open":"")+")",String(i)));});select.hidden=!networks.length;}
+function translate(){document.documentElement.lang=language;for(const id of ["la","ls","lp","scan","save","hint"])el(id).textContent=w()[id];renderNetworks();if(statusKey)status(statusKey,statusExtra);}
+el("lang").onchange=()=>{language=el("lang").value;translate();};
+el("net").onchange=()=>{if(el("net").value!==""){const n=networks[Number(el("net").value)];el("s").value=n.ssid;el("p").value="";}};
+function credentials(){if(!el("a").value){el("a").reportValidity();return null;}return "Basic "+btoa(String.fromCharCode(...new TextEncoder().encode("ota:"+el("a").value)));}
+function lock(value){running=value;el("scan").disabled=value;el("save").disabled=value;}
+async function request(path,auth,options={}){const r=await fetch(path,{...options,headers:{Authorization:auth},cache:"no-store",signal:AbortSignal.timeout(7000)});if(!r.ok)throw Error(r.status===401?"auth":r.status===409?"busy":r.status===400?"invalid":"error");return r;}
+const pause=ms=>new Promise(r=>setTimeout(r,ms));
+el("scan").onclick=async()=>{if(running)return;const auth=credentials();if(!auth)return;lock(true);try{await request("/api/wifi/scan",auth,{method:"POST"});status("scanning");for(let i=0;i<25;i++){await pause(1000);const d=await (await request("/api/wifi/scan",auth)).json();if(d.state===2){networks=d.networks;renderNetworks();status(networks.length?"choose":"none");return;}if(d.state===3)throw Error("scanError");}throw Error("error");}catch(e){status(words[language][e.message]?e.message:"error");}finally{lock(false);}};
+el("f").onsubmit=async e=>{e.preventDefault();if(running)return;const auth=credentials();if(!auth)return;lock(true);try{
+await request("/api/wifi/setup",auth,{method:"POST",body:new URLSearchParams({ssid:el("s").value,password:el("p").value})});
+el("p").value="";status("testing");
+for(let i=0;i<40;i++){await pause(1000);const d=await (await request("/api/wifi/setup",auth)).json();if(d.result===2){status("saved",d.ip);el("a").value="";return;}if(d.result===3||d.result===4){status("failed");return;}}throw Error("error");
+}catch(e){status(words[language][e.message]?e.message:"error");}finally{lock(false);}};
+translate();
+</script></body></html>)HTML";
 }
 
 void wifiManagerBegin(){
+  scanMutex=xSemaphoreCreateMutex();
   commands=xQueueCreate(1,sizeof(Credentials));
   if(!commands || xTaskCreatePinnedToCore(networkWorker,"gagguino-wifi",6144,nullptr,1,nullptr,0)!=pdPASS)
     Serial.println("WiFi: worker unavailable; local control remains available");
@@ -156,6 +219,21 @@ void wifiManagerRegisterPortal(AsyncWebServer& server){
   server.on("/wifi-setup",HTTP_GET,[](AsyncWebServerRequest* r){
     if(!apActive.load() || r->client()->localIP()!=WiFi.softAPIP()){r->send(404);return;}
     r->send_P(200,"text/html",portal);
+  });
+  server.on("/api/wifi/scan",HTTP_POST,[](AsyncWebServerRequest* r){
+    if(!authorized(r)){r->send(401);return;}
+    if(!scanMutex || !commands){r->send(503);return;}
+    bool expected=false;
+    if(!busy.compare_exchange_strong(expected,true)){r->send(409);return;}
+    scanState.store(1);r->send(202);
+  });
+  server.on("/api/wifi/scan",HTTP_GET,[](AsyncWebServerRequest* r){
+    if(!authorized(r)){r->send(401);return;}
+    if(!scanMutex || xSemaphoreTake(scanMutex,0)!=pdTRUE){r->send(503);return;}
+    unsigned state=scanState.load();
+    String json=String("{\"state\":")+state+",\"networks\":"+(state==2?scanJson:String("[]"))+"}";
+    xSemaphoreGive(scanMutex);
+    auto* response=r->beginResponse(200,"application/json",json);response->addHeader("Cache-Control","no-store");r->send(response);
   });
   server.on("/api/wifi/setup",HTTP_GET,[](AsyncWebServerRequest* r){
     if(!authorized(r)){r->send(401,"text/plain","Invalid OTA password or interface");return;}
