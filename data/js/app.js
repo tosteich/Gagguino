@@ -835,6 +835,19 @@
       xhr.send(file);
     });
   }
+  // Native file selection stays intact; visible labels follow the UI language.
+  function refreshFilePickers(){
+    const words=language==="en"?{choose:"Choose file",empty:"No file selected"}:{choose:"Вибрати файл",empty:"Файл не вибрано"};
+    document.querySelectorAll(".localized-file").forEach(wrapper=>{
+      const input=wrapper.querySelector('input[type="file"]'),name=wrapper.querySelector("[data-file-name]");
+      wrapper.querySelector("[data-file-choose]").textContent=words.choose;
+      name.textContent=input.files.length?input.files[0].name:words.empty;
+      name.title=input.files.length?input.files[0].name:"";
+    });
+  }
+  document.querySelectorAll(".localized-file input").forEach(input=>input.addEventListener("change",refreshFilePickers));
+  document.querySelectorAll("[data-lang]").forEach(button=>button.addEventListener("click",refreshFilePickers));
+  refreshFilePickers();
   // Firmware update; the password stays in memory only.
   const otaWords={
     uk:{rollback:"Відкотити прошивку",rollbackHint:"Попередній розділ може містити несумісну прошивку. Веб-файли та налаштування не відкочуються.",rollbackConfirm:"Вимкніть пролив і пару. Завантажити попередню прошивку? Веб-файли та налаштування залишаться поточними.",rollbackFailed:"Відкат не підтверджено",title:"Оновлення прошивки",running:"Активний розділ",next:"Розділ оновлення",space:"Доступний розмір",password:"Пароль OTA",file:"Файл прошивки (.bin)",md5:"MD5 файлу",hint:"Лише файл застосунку. Не використовуйте merged.bin або образ LittleFS. Оновлення вимикає нагрівач і помпу.",refresh:"Оновити стан",upload:"Оновити прошивку",confirm:"Перейти в режим обслуговування та оновити прошивку? Вимкніть пролив і пару.",sending:"Передавання",failed:"Помилка оновлення. Режим обслуговування може залишатися активним",reboot:"Запис підтверджено. Очікування перезапуску…",verified:"ESP32 завантажилася з нового розділу.",unknown:"Не вдалося підтвердити перезапуск. Перевірте Serial Monitor.",invalid:"Некоректний файл або розмір",states:{normal:"Готово",rejected:"Відхилено",requested:"Очікування",web_maintenance:"Веб-обслуговування",maintenance:"Arduino OTA",disabled:"Вимкнено",bench:"Стенд"}},
