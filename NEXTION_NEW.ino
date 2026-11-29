@@ -137,6 +137,41 @@ AsyncWebSocket ws("/ws");
 
 StopWatch stopWatch;
 ShotArchive shotArchive;
+
+// Diagnostic ring, loop-owned writer; reader copies one bounded record at a time.
+// No flash writes, serial output, or blocking network operations in control.
+struct BrewDiagEvent { uint32_t seq, ms, value, shot; };
+static constexpr unsigned BREW_DIAG_CAPACITY=128;
+static BrewDiagEvent brewDiag[BREW_DIAG_CAPACITY]{};
+static uint32_t brewDiagNext=0;
+static portMUX_TYPE brewDiagMux=portMUX_INITIALIZER_UNLOCKED;
+void recordBrewDiag(uint32_t value) {
+  const uint32_t ms=millis(), shot=stopWatch.getTimerTime();
+  portENTER_CRITICAL(&brewDiagMux);
+  const uint32_t seq=brewDiagNext++;
+  brewDiag[seq % BREW_DIAG_CAPACITY]={seq,ms,value,shot};
+  portEXIT_CRITICAL(&brewDiagMux);
+}
+String brewDiagCsv() {
+  uint32_t end;
+  portENTER_CRITICAL(&brewDiagMux); end=brewDiagNext; portEXIT_CRITICAL(&brewDiagMux);
+  String out="seq,uptime_ms,event,value,shot_ms\n";
+  if(!out.reserve(8192)) return "";
+  const uint32_t start=end>BREW_DIAG_CAPACITY?end-BREW_DIAG_CAPACITY:0;
+  const char* names[]={"unknown","loop_gap_ms","gpio32_high","flow_active","lmt_fresh","overtemp_inhibit","pid_reset_lmt","startup_released","pid_reset_overtemp"};
+  for(uint32_t i=start;i<end;++i){
+    BrewDiagEvent e;
+    portENTER_CRITICAL(&brewDiagMux); e=brewDiag[i % BREW_DIAG_CAPACITY]; portEXIT_CRITICAL(&brewDiagMux);
+    if(e.seq!=i)continue;
+    const unsigned kind=e.value>>24;
+    char line[100];
+    snprintf(line,sizeof(line),"%lu,%lu,%s,%lu,%lu\n",(unsigned long)e.seq,(unsigned long)e.ms,
+      kind<sizeof(names)/sizeof(names[0])?names[kind]:"unknown",(unsigned long)(e.value&0xffffff),(unsigned long)e.shot);
+    out+=line;
+  }
+  return out;
+}
+
 // Diagnostic only: no flash I/O or actuator changes.
 ThermalTraceCore thermalTrace;
 SemaphoreHandle_t thermalTraceMutex = nullptr;
@@ -352,6 +387,7 @@ void loop() {
       startupReleaseSince=now;
     } else if ((uint32_t)(now-startupReleaseSince)>=150) {
       startupInterlock.store(false);
+      recordBrewDiag(7u<<24);
       Serial.println("Startup interlock: switches released; normal control enabled");
     }
     if(startupInterlock.load()) {
@@ -378,6 +414,7 @@ void loop() {
   loopTimingStats.begin(loopStartedUs, loopStartedMs);
   if (hasPreviousLoopStart) {
     const uint32_t gapMs = (uint32_t)(loopStartedMs - previousLoopStartedMs);
+    if(gapMs>=50) recordBrewDiag((1u<<24)|(gapMs>0xffffffu?0xffffffu:gapMs));
     // Report a long scheduling/blocking delay, no more than once per 10s.
     if (gapMs >= 1000 && (uint32_t)(loopStartedMs - lastLoopGapWarningMs) >= 10000) {
       Serial.printf("WARNING: main loop gap %lu ms; heater supervision delayed\n",
@@ -485,8 +522,11 @@ void loop() {
 
   // Loss of qualified LMT01 data must disable heat between sensor updates.
   const bool temperatureFresh = temperatureGuard.fresh(millis());
+  static int lastFresh=-1;
+  if(lastFresh!=(int)temperatureFresh){lastFresh=temperatureFresh;recordBrewDiag((4u<<24)|uint32_t(temperatureFresh));}
   if (!temperatureFresh) {
     if (boilerPidSensorWasFresh) {
+      recordBrewDiag(6u<<24);
       boilerPid.resetState();
     }
     boilerPidSensorWasFresh = false;
@@ -499,7 +539,10 @@ void loop() {
   }
 #ifdef GAGGUINO_EXPERIMENTAL_BOILER_PID
   // Never allow queued/new PID commands to re-enable heat after trip.
-  if (experimentalBoilerOvertemp.heatInhibited()) {
+  static int lastInhibit=-1;
+  const bool inhibit=experimentalBoilerOvertemp.heatInhibited();
+  if(lastInhibit!=(int)inhibit){lastInhibit=inhibit;recordBrewDiag((5u<<24)|uint32_t(inhibit));}
+  if (inhibit) {
     heatPower = 0;
     boiler.setHeatPower(0);
   }
