@@ -1,7 +1,7 @@
 # Firmware OTA and maintenance modes
 
 Branch: `feature/firmware-ota`. ESP32 Arduino Core **3.3.12**, ESP32 Dev Module.
-Status: functional bench tests reported successful through firmware commit `6590a60` (2026-11-29). Installed-machine validation remains outstanding.
+Status: functional bench tests reported successful through implementation commit `6225b65` (2026-11-29). Installed-machine validation remains outstanding.
 
 ## Safety and first installation
 
@@ -65,6 +65,7 @@ All following operations are POST and require OTA credentials (username `ota`).
 | ota/manual-enter, ota/manual-exit | Manual monitoring transitions |
 | ota/maintenance, ota/exit-maintenance | Arduino OTA activation and restart |
 | ota/web-maintenance | Web firmware activation |
+| ota/web-exit | Authenticated recovery restart from idle web firmware, asset or rollback maintenance |
 | ota/begin?size=N&md5=HEX | Initialize firmware transfer |
 | ota/stream | Raw application/octet-stream body |
 | ota/finish, ota/abort | Validate/commit or discard transfer |
@@ -93,12 +94,70 @@ Web asset OTA: installed /css/style.css (...)...
 Startup interlock: switches released; normal control enabled
 ```
 
-Web firmware and asset transfers time out after 30 seconds without progress (cleanup may wait for the lock). Incomplete transfer does not automatically resume normal control. Retry in the same maintenance mode after timeout/abort. If abandoning failed web firmware OTA, stop the upload and use a controlled local restart on the isolated board; a general web exit endpoint for this mode is not implemented. Asset maintenance has its own reboot endpoint when idle. Do not power off during a successful commit. Technical OTA modes pause normal sampling, so displayed sensor values may be stale.
+### Recovery after failed updates
+
+Web firmware and asset transfers time out after 30 seconds without progress (cleanup may wait for the lock). Incomplete transfer does not automatically resume normal control. Retry in the same maintenance mode after timeout/abort, or use the recovery restart:
+
+1. Stop the browser upload and wait for cancellation or timeout cleanup.
+2. Release the physical brew and steam switches.
+3. Open System → Firmware update, enter the OTA password and select Exit and restart. The recovery button is visible in web firmware, asset and rollback maintenance on compatible firmware; it is disabled while a transfer or restart is pending.
+4. The authenticated POST `/api/system/ota/web-exit` reserves a restart under the OTA lock. Active transfers, active Arduino Update operations, already pending restarts and incompatible modes are rejected. No new web transfer is admitted while a recovery exit is queued.
+5. The main loop keeps the heater and pump inhibited, waits 300 ms and checks for an active Update operation, asserted switches and the published overtemperature latch. It restarts only if those checks pass; otherwise it records refusal and remains inhibited. Release the switches and retry if appropriate. An overtemperature latch requires investigation, not repeated attempts to bypass it.
+6. Confirm the API state returns to normal. The startup interlock still applies. Recovery does not itself select an alternate firmware partition or revert already installed web assets. If the device cannot be reached, use controlled local recovery on the isolated board after ensuring flash activity has stopped.
+
+The existing Arduino OTA exit endpoint and asset success reboot endpoint remain separate. Do not power off during a successful commit. Technical OTA modes pause normal sampling, so displayed sensor values may be stale.
+
+### Transfer diagnostics
+
+The read-only status API additionally exposes:
+
+| Field | Meaning |
+|---|---|
+| webRecoveryApiVersion | 1 = recovery exit supported |
+| webRecoveryExit | 0 idle, 1 queued, 2 refused |
+| webOtaActive / assetActive | Transfer initialized and not yet cleaned up |
+| webRestartPending | Successful update or rollback restart scheduled |
+| webOtaReceived / webOtaExpected | Firmware bytes accepted / declared size |
+| assetReceived / assetExpected | Current or last asset bytes accepted / declared size |
+| webOtaError / assetError | Last recorded transfer error code |
+| webOtaUpdateError | Arduino Update error code captured when recording a firmware error |
+
+Byte counts and recorded errors survive transfer cleanup in RAM; they reset on a new valid-metadata begin attempt or reboot. They are diagnostic snapshots, not a persistent log or an atomic multi-field transaction. Some failures (e.g. authentication, malformed metadata, lock contention) may only be reported in the HTTP response. Error codes may be replaced by a later failure in the same transfer.
+
+| Code | Meaning |
+|---|---|
+| 0 | No recorded error |
+| 1 | Progress timeout |
+| 2 | Firmware write failed |
+| 3 | Incomplete transfer |
+| 4 | Image validation or asset MD5 verification failed |
+| 5 | Explicit abort without an earlier recorded error |
+| 6 | Begin failed, invalid size or insufficient space |
+| 7 | Reserved for offset/length mismatch; not independently emitted by current handlers |
+| 8 | Asset filesystem busy |
+| 9 | Asset file I/O, backup or installation failure |
+
+The browser displays localized diagnostics with received/expected bytes and the Arduino Update code if nonzero. Browser error text also identifies the failed stage and, for assets, the filename. After a failed transfer, inspect status before restarting because the diagnostics are volatile.
+
+Additional Serial Monitor examples:
+```
+Web OTA: error=1 update=... received=... expected=...
+Web asset OTA: error=3 received=... expected=...
+Web OTA: recovery restart refused; outputs inhibited
+Web OTA: recovery restart
+```
+
+Example recovery request (only after the transfer has stopped):
+```powershell
+curl.exe --digest -u ota -X POST http://10.0.0.180/api/system/ota/web-exit
+curl.exe http://10.0.0.180/api/system/ota
+```
+HTTP 202 confirms queuing only; check state or webRecoveryExit to confirm the outcome.
 
 ## Validation and remaining limitations
 
-Reported successful isolated-board tests: Arduino OTA, browser firmware upload and slot switching, individual and three-file asset uploads, interrupted firmware/asset transfer and retry, manual rollback, nonempty shot archive retention, UI/localization, Arduino OTA entry and web restart, manual monitoring entry/exit including missing sensors, and startup interlock. These are user-reported functional tests, not independent electrical certification.
+Reported successful isolated-board tests: Arduino OTA, browser firmware upload and slot switching, individual and three-file asset uploads, interrupted firmware/asset transfer and retry, manual rollback, nonempty shot archive retention, UI/localization, Arduino OTA entry and web restart, manual monitoring entry/exit including missing sensors, startup interlock, and the latest recovery-exit and transfer-diagnostics implementation (user confirmation on 2026-11-29). Individual instrumentation readings for the latest test sequence were not supplied. These are user-reported functional tests, not independent electrical certification.
 
 Before installed-machine testing, verify GPIO14/GPIO18 with instrumentation, including switches held during startup, maintenance and restart; verify no-Wi-Fi operation, normal brew/steam, PID response, and telemetry. Repeat after any firmware changes. Keep mains disconnected for bench tests.
 
-Known limitations: no automatic rollback, no atomic multi-asset update, no unified pre-restart switch check across all OTA paths (startup interlock is the fallback for the current build), potential concurrent Arduino OTA start/exit state race deliberately deferred, possible dropped stream chunk when a try-lock fails (length/MD5 validation prevents successful incomplete commit), and no dedicated web exit for failed firmware OTA. No extended heap fragmentation test or installed-machine OTA validation has been recorded.
+Known limitations: no automatic rollback, no atomic multi-asset update, no unified pre-restart switch check across all OTA paths (startup interlock is the fallback for the current build), potential concurrent Arduino OTA start/exit state race deliberately deferred, possible dropped stream chunk when a try-lock fails (length/MD5 validation prevents successful incomplete commit); transfer diagnostics are volatile and not every failure is captured by a dedicated code. No extended heap fragmentation test or installed-machine OTA validation has been recorded.
