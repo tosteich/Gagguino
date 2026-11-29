@@ -26,16 +26,19 @@ struct AssetFsGuard {
 };
 static const char* assetTarget=nullptr;
 static size_t assetSize=0, assetWritten=0;
-static uint32_t assetLast=0;
+static std::atomic<uint32_t> assetLast{0};
+static std::atomic<bool> assetActive{false};
 static String assetMd5;
 inline void abortWebAsset(){
   LittleFS.remove("/asset-upload.tmp");
+  assetActive.store(false);
   assetTarget=nullptr;assetSize=assetWritten=0;assetMd5="";
 }
 inline void pollWebAsset(SemaphoreHandle_t mutex){
+  if(!assetActive.load()||(uint32_t)(millis()-assetLast.load())<=30000)return;
   WebOtaGuard guard;
-  if(!guard.locked||!assetTarget||(uint32_t)(millis()-assetLast)<=30000)return;
+  if(!guard.locked||!assetTarget||(uint32_t)(millis()-assetLast.load())<=30000)return;
   AssetFsGuard fs(mutex);
-  if(fs.locked)abortWebAsset();
+  if(fs.locked){Serial.println("Web asset OTA: transfer timeout");abortWebAsset();}
 }
 #endif
