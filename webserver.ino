@@ -298,7 +298,8 @@ void initWebServerControllers() {
     state = mode == OtaMode::MAINTENANCE ? "maintenance" :
       mode == OtaMode::WEB_MAINTENANCE ? "web_maintenance" :
       mode == OtaMode::ASSET_MAINTENANCE ? "asset_maintenance" :
-      (mode == OtaMode::REQUESTED || mode == OtaMode::WEB_REQUESTED || mode == OtaMode::ASSET_REQUESTED) ? "requested" :
+      mode == OtaMode::ROLLBACK_MAINTENANCE ? "rollback_maintenance" :
+      (mode == OtaMode::REQUESTED || mode == OtaMode::WEB_REQUESTED || mode == OtaMode::ASSET_REQUESTED || mode == OtaMode::ROLLBACK_REQUESTED) ? "requested" :
       otaRequestRejected.load() ? "rejected" : "normal";
 #endif
     String json = String("{\"apiVersion\":3,\"assetApiVersion\":2,\"state\":\"") + state + "\",\"ready\":" +
@@ -307,6 +308,10 @@ void initWebServerControllers() {
       (next ? next->label : "") + "\",\"nextBytes\":" +
       String(next ? next->size : 0) + ",\"sketchBytes\":" +
       String(ESP.getSketchSize()) + "}";
+#ifdef GAGGUINO_OTA_MAINTENANCE
+    json.remove(json.length()-1);
+    json += ",\"rollbackApiVersion\":1,\"rollbackError\":" + String(rollbackError.load()) + "}";
+#endif
     auto* response = request->beginResponse(200, "application/json", json);
     response->addHeader("Cache-Control", "no-store");
     request->send(response);
@@ -345,6 +350,15 @@ void initWebServerControllers() {
       return;
     }
     request->send(202, "text/plain", "Requested; poll /api/system/ota");
+  });
+  server.on("/api/system/ota/rollback", HTTP_POST, [](AsyncWebServerRequest *r) {
+    if (!r->authenticate("ota", GAGGUINO_OTA_PASSWORD)) { r->requestAuthentication(); return; }
+    if (!otaPartitionsReady) { r->send(409,"text/plain","OTA unavailable"); return; }
+    OtaMode expected=OtaMode::NORMAL;
+    if (!otaMode.compare_exchange_strong(expected,OtaMode::ROLLBACK_REQUESTED)) {
+      r->send(409,"text/plain","Maintenance already active"); return;
+    }
+    r->send(202,"text/plain","Rollback requested");
   });
   // Bounded sequential chunks; each request is authenticated and checked.
   server.on("/api/system/ota/begin", HTTP_POST, [](AsyncWebServerRequest *r) {
