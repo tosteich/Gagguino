@@ -288,6 +288,11 @@ void initWebFiles() {
 
 String brewDiagCsv();
 void initWebServerControllers() {
+  // Read image metadata once, before the HTTP server and normal control start.
+  // ESP.getSketchSize() can inspect the application image in flash.
+  static const esp_partition_t* const statusRunning = esp_ota_get_running_partition();
+  static const esp_partition_t* const statusNext = esp_ota_get_next_update_partition(nullptr);
+  static const uint32_t statusSketchBytes = ESP.getSketchSize();
   server.on("/api/brew-diag.csv", HTTP_GET, [](AsyncWebServerRequest* request) {
     String csv=brewDiagCsv();
     if(!csv.length()){request->send(503);return;}
@@ -297,8 +302,8 @@ void initWebServerControllers() {
     request->send(response);
   });
   server.on("/api/system/ota", HTTP_GET, [](AsyncWebServerRequest *request) {
-    const esp_partition_t* running = esp_ota_get_running_partition();
-    const esp_partition_t* next = esp_ota_get_next_update_partition(nullptr);
+    const esp_partition_t* running = statusRunning;
+    const esp_partition_t* next = statusNext;
     const char* state = "disabled";
 #ifdef GAGGUINO_OTA_BENCH
     state = "bench";
@@ -318,7 +323,7 @@ void initWebServerControllers() {
       (running ? running->label : "") + "\",\"next\":\"" +
       (next ? next->label : "") + "\",\"nextBytes\":" +
       String(next ? next->size : 0) + ",\"sketchBytes\":" +
-      String(ESP.getSketchSize()) + "}";
+      String(statusSketchBytes) + "}";
 #ifdef GAGGUINO_OTA_MAINTENANCE
     json.remove(json.length()-1);
     json += ",\"rollbackApiVersion\":1,\"rollbackError\":" + String(rollbackError.load()) + ",\"maintenanceExitApiVersion\":1,\"maintenanceExitState\":" + String((unsigned)maintenanceExitState.load()) + ",\"manualApiVersion\":1,\"manualExitRejected\":" + (manualExitRejected.load()?"true":"false") + ",\"manualRejectReason\":" + String((unsigned)manualRejectReason.load()) + ",\"webRecoveryApiVersion\":1,\"webRecoveryExit\":" + String((unsigned)webRecoveryExit.load()) + ",\"webOtaActive\":" + (webOtaActive.load()?"true":"false") + ",\"assetActive\":" + (assetActive.load()?"true":"false") + ",\"webRestartPending\":" + (webOtaReboot.load()?"true":"false") + ",\"webOtaError\":" + String(webOtaError.load()) + ",\"webOtaUpdateError\":" + String(webOtaUpdateError.load()) + ",\"webOtaReceived\":" + String(webOtaReceived.load()) + ",\"webOtaExpected\":" + String(webOtaExpected.load()) + ",\"assetError\":" + String(assetError.load()) + ",\"assetReceived\":" + String(assetReceived.load()) + ",\"assetExpected\":" + String(assetExpected.load()) + "}";
