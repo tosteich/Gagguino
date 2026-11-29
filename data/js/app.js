@@ -852,7 +852,7 @@
     }catch(e){error(e);}finally{active=false;await refresh();}};
     $("wifiForm").onsubmit=async e=>{e.preventDefault();if(active)return;const headers=auth();if(!headers||!confirm(w().confirm))return;active=true;labels();let accepted=false;try{
       await request("setup",{method:"POST",headers,body:new URLSearchParams({ssid:$("wifiSsid").value,password:$("wifiPassword").value})});accepted=true;$("wifiPassword").value="";message("testing");
-      for(let i=0;i<40;i++){await pause(1000);try{const d=await request("status");if(d.result===2){message("saved",d.ip);return;}if(d.result===3||d.result===4){message("failed");return;}}catch(_){}}
+      for(const deadline=Date.now()+50000;Date.now()<deadline;){await pause(1000);try{const d=await request("status");if(d.result===2){message("saved",d.ip);return;}if(d.result===3||d.result===4){message("failed");return;}}catch(_){}}
       message("lost");
     }catch(e){if(accepted||e.message==="error"||!w()[e.message])message("lost");else error(e);}finally{$("wifiOta").value="";$("wifiPassword").value="";active=false;await refresh();}};
     window.addEventListener("hashchange",()=>{if(currentPage()==="system")refresh();});
