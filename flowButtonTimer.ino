@@ -1,3 +1,4 @@
+void recordBrewDiag(uint32_t value);
 #include "FlowButtonState.h"
 
 // Original button timing: immediate press, release after more than 50 ms.
@@ -5,7 +6,13 @@
 FlowButtonState flowButtonState(50);
 
 void checkMachineButtonStatus() {
-  flowButtonIsPressed = flowButtonState.update(digitalRead(BUTTON_PIN) == LOW, millis());
+  const bool rawPressed = digitalRead(BUTTON_PIN) == LOW;
+  const uint32_t now=millis();
+  static int lastRaw=-1;
+  if(lastRaw!=(int)rawPressed){lastRaw=rawPressed;recordBrewDiag((2u<<24)|uint32_t(!rawPressed));}
+  flowButtonIsPressed = flowButtonState.update(rawPressed, now);
+  if(flowButtonIsPressed != stopWatch.getIsFlow())
+    recordBrewDiag((3u<<24)|uint32_t(flowButtonIsPressed));
   if (flowButtonIsPressed) {
     if (!stopWatch.getIsFlow()) {
       // A new shot must not reuse accumulated PID state from a previous shot.
