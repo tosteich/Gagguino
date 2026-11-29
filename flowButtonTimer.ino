@@ -9,10 +9,33 @@ void checkMachineButtonStatus() {
   const bool rawPressed = digitalRead(BUTTON_PIN) == LOW;
   const uint32_t now=millis();
   static int lastRaw=-1;
-  if(lastRaw!=(int)rawPressed){lastRaw=rawPressed;recordBrewDiag((2u<<24)|uint32_t(!rawPressed));}
+  static uint32_t edges=0, highSince=0, maxHigh=0, lastLow=0, windowStart=0;
+  static bool haveLow=false;
+  if(lastRaw!=(int)rawPressed){
+    if(lastRaw!=-1) ++edges;
+    if(rawPressed && lastRaw==0){
+      const uint32_t high=now-highSince;
+      if(high>maxHigh)maxHigh=high;
+    }
+    if(!rawPressed)highSince=now;
+    lastRaw=rawPressed;
+  }
+  if(rawPressed){lastLow=now;haveLow=true;}
   flowButtonIsPressed = flowButtonState.update(rawPressed, now);
-  if(flowButtonIsPressed != stopWatch.getIsFlow())
+  const bool transition=flowButtonIsPressed != stopWatch.getIsFlow();
+  if(transition){
     recordBrewDiag((3u<<24)|uint32_t(flowButtonIsPressed));
+    const uint32_t age=haveLow?now-lastLow:0;
+    recordBrewDiag((11u<<24)|(age>0xffffffu?0xffffffu:age));
+  }
+  // Record one summary per five seconds, or on a flow transition; no idle spam.
+  if(transition || uint32_t(now-windowStart)>=5000){
+    if(edges || transition){
+      recordBrewDiag((9u<<24)|(edges>0xffffffu?0xffffffu:edges));
+      recordBrewDiag((10u<<24)|(maxHigh>0xffffffu?0xffffffu:maxHigh));
+    }
+    edges=0;maxHigh=0;windowStart=now;
+  }
   if (flowButtonIsPressed) {
     if (!stopWatch.getIsFlow()) {
       // A new shot must not reuse accumulated PID state from a previous shot.
