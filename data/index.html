@@ -161,6 +161,8 @@
                 <p class="hint" data-ota="hint">Лише файл застосунку. Не використовуйте merged.bin або образ LittleFS. Оновлення вимикає нагрівач і помпу.</p>
                 <progress id="otaProgress" value="0" max="100" style="width:100%"></progress>
                 <div class="mqtt-actions"><button type="button" class="btn secondary" id="otaRefresh" data-ota="refresh">Оновити стан</button><button type="submit" class="btn primary" id="otaUpload" disabled data-ota="upload">Оновити прошивку</button></div>
+                <button type="button" class="btn danger" id="otaRollback" disabled data-ota="rollback">Відкотити прошивку</button>
+                <p class="hint" data-ota="rollbackHint">Попередній розділ може містити несумісну прошивку. Веб-файли та налаштування не відкочуються.</p>
                 <p id="otaResult" class="muted" role="status" aria-live="polite"></p>
               </form>
             </article>
