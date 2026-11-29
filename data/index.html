@@ -138,9 +138,9 @@
               <form id="assetForm" autocomplete="off">
                 <div class="mqtt-fields">
                   <div><label for="assetPassword" data-asset="password">Пароль OTA</label><input id="assetPassword" type="password" required minlength="8" autocomplete="new-password"></div>
-                  <div><label for="assetHtml">index.html</label><input id="assetHtml" type="file" accept=".html"></div>
-                  <div><label for="assetCss">style.css</label><input id="assetCss" type="file" accept=".css"></div>
-                  <div><label for="assetJs">app.js</label><input id="assetJs" type="file" accept=".js"></div>
+                  <div><label for="assetHtml">index.html</label><div class="localized-file"><input id="assetHtml" type="file" accept=".html"><span class="file-presentation" aria-hidden="true"><span class="file-button" data-file-choose>Вибрати файл</span><span class="file-name" data-file-name>Файл не вибрано</span></span></div></div>
+                  <div><label for="assetCss">style.css</label><div class="localized-file"><input id="assetCss" type="file" accept=".css"><span class="file-presentation" aria-hidden="true"><span class="file-button" data-file-choose>Вибрати файл</span><span class="file-name" data-file-name>Файл не вибрано</span></span></div></div>
+                  <div><label for="assetJs">app.js</label><div class="localized-file"><input id="assetJs" type="file" accept=".js"><span class="file-presentation" aria-hidden="true"><span class="file-button" data-file-choose>Вибрати файл</span><span class="file-name" data-file-name>Файл не вибрано</span></span></div></div>
                 </div>
                 <p class="hint" data-asset="hint">Архів проливів не змінюється. Оновлюйте лише довірені файли.</p>
                 <progress id="assetProgress" max="100" value="0" class="update-progress"></progress>
@@ -156,7 +156,7 @@
               <form id="otaForm" autocomplete="off">
                 <div class="mqtt-fields">
                   <div><label for="otaPassword" data-ota="password">Пароль OTA</label><input id="otaPassword" type="password" autocomplete="new-password" required minlength="8"></div>
-                  <div><label for="otaFile" data-ota="file">Файл прошивки (.bin)</label><input id="otaFile" type="file" accept=".bin" required></div>
+                  <div><label for="otaFile" data-ota="file">Файл прошивки (.bin)</label><div class="localized-file"><input id="otaFile" type="file" accept=".bin" required><span class="file-presentation" aria-hidden="true"><span class="file-button" data-file-choose>Вибрати файл</span><span class="file-name" data-file-name>Файл не вибрано</span></span></div></div>
                 </div>
                 <p class="hint" data-ota="hint">Лише файл застосунку. Не використовуйте merged.bin або образ LittleFS. Оновлення вимикає нагрівач і помпу.</p>
                 <progress id="otaProgress" value="0" max="100" class="update-progress"></progress>
