@@ -306,6 +306,20 @@ void loop() {
     heatPower = 0;
     boiler.setHeatPower(0);
     pendingWebReboot.store(false);
+    if (webRecoveryExit.load()==1) {
+      // The HTTP handler reserves this transition under WebOtaGuard.
+      // No begin/finish can be accepted while a recovery restart is queued.
+      delay(300);
+      if (Update.isRunning() || digitalRead(BUTTON_PIN)==LOW ||
+          digitalRead(STEAM_BUTTON_PIN)==LOW || publishedBoilerOvertempTrip.load()) {
+        webRecoveryExit.store(2);
+        Serial.println("Web OTA: recovery restart refused; outputs inhibited");
+      } else {
+        Serial.println("Web OTA: recovery restart");
+        ESP.restart();
+      }
+      return;
+    }
     if (otaMode.load() == OtaMode::ASSET_MAINTENANCE) { pollWebAsset(shotArchive.filesystemMutex()); webOtaPoll(); }
     else if (otaMode.load() == OtaMode::WEB_MAINTENANCE || otaMode.load() == OtaMode::ROLLBACK_MAINTENANCE) webOtaPoll();
     else if (maintenanceExitState.load()==1) {
