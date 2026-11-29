@@ -402,6 +402,7 @@ void initWebServerControllers() {
     if (!guard.locked) { r->send(503,"text/plain","OTA lock busy"); return; }
     if (otaMode.load()!=OtaMode::WEB_MAINTENANCE || !webOtaSize || webOtaReboot.load()) { r->send(409,"text/plain","Not ready"); return; }
     if (webOtaWritten!=webOtaSize || !Update.end()) { Update.printError(Serial); webOtaAbort(); r->send(400,"text/plain","Incomplete or invalid image"); return; }
+    Serial.printf("Web OTA: verified %u bytes; reboot scheduled; heap=%u\n",(unsigned)webOtaWritten,(unsigned)ESP.getFreeHeap());
     webOtaOwner=nullptr; webOtaActive.store(false); webOtaSize=webOtaWritten=0;
     r->send(200,"text/plain","OK");
     webOtaRebootAt.store(millis()+1500); webOtaReboot.store(true);
@@ -493,6 +494,7 @@ void initWebServerControllers() {
     bool hadOld=LittleFS.exists(assetTarget);
     if(hadOld&&!LittleFS.rename(assetTarget,backup)){abortWebAsset();r->send(500,"text/plain","Backup failed");return;}
     if(!LittleFS.rename("/asset-upload.tmp",assetTarget)){if(hadOld)LittleFS.rename(backup,assetTarget);abortWebAsset();r->send(500,"text/plain","Install failed");return;}
+    Serial.printf("Web asset OTA: installed %s (%u bytes); heap=%u\n",assetTarget,(unsigned)assetWritten,(unsigned)ESP.getFreeHeap());
     abortWebAsset();r->send(200,"text/plain","OK");
   });
   server.on("/api/system/assets/abort", HTTP_POST, [](AsyncWebServerRequest *r) {
