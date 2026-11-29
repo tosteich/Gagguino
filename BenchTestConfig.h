@@ -20,3 +20,6 @@
 
 // Isolated USB-only firmware OTA test. Normal machine control is disabled.
 // #define GAGGUINO_OTA_BENCH
+
+// Opt-in maintenance OTA; validate on isolated USB ESP32 first.
+// #define GAGGUINO_OTA_MAINTENANCE
