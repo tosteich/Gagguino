@@ -24,6 +24,7 @@ struct AssetFsGuard {
   explicit AssetFsGuard(SemaphoreHandle_t m):mutex(m),locked(m&&xSemaphoreTake(m,0)==pdTRUE){}
   ~AssetFsGuard(){if(locked)xSemaphoreGive(mutex);}
 };
+static const void* assetOwner=nullptr;
 static const char* assetTarget=nullptr;
 static size_t assetSize=0, assetWritten=0;
 static std::atomic<uint32_t> assetLast{0};
@@ -31,6 +32,7 @@ static std::atomic<bool> assetActive{false};
 static String assetMd5;
 inline void abortWebAsset(){
   LittleFS.remove("/asset-upload.tmp");
+  assetOwner=nullptr;
   assetActive.store(false);
   assetTarget=nullptr;assetSize=assetWritten=0;assetMd5="";
 }
