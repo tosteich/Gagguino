@@ -24,6 +24,8 @@
 #include <freertos/semphr.h>
 #include "UsbWebAssetUpdater.h"
 #include "HomeAssistant.h"
+#include "FirmwareOta.h"
+static bool otaPartitionsReady = false;
 
 #define BUTTON_PIN 32  //button
 #define STEAM_BUTTON_PIN 26  //button
@@ -189,6 +191,16 @@ uint32_t lastLoopGapWarningMs = 0;
 LoopTimingStats loopTimingStats;
 
 void loop() {
+#ifdef GAGGUINO_OTA_BENCH
+  // USB-only bench mode: never run normal control while OTA is enabled.
+  updatePumpGateEnabled(false);
+  pumpPower = 0;
+  heatPower = 0;
+  boiler.setHeatPower(0);
+  firmwareOtaBenchPoll(otaPartitionsReady);
+  delay(2);
+  return;
+#endif
   const uint32_t loopStartedUs = micros();
   const uint32_t loopStartedMs = millis();
   loopTimingStats.begin(loopStartedUs, loopStartedMs);
