@@ -115,12 +115,14 @@ void networkWorker(void*){
   load();
   connect(saved);
   uint32_t offlineSince=millis(),lastAttempt=offlineSince,completedAt=0;
+  uint32_t candidateQueuedAt=0;
+  bool candidatePending=false;
   bool wasConnected=false,testing=false,grace=false,scanning=false;
   Credentials candidate{};
   for(;;){
     uint32_t now=millis();
     if(!scanning && !testing && scanState.load()==1){
-      if(!apActive.load()){scanState.store(3);busy.store(false);}
+      if(!apActive.load() && WiFi.status()!=WL_CONNECTED){scanState.store(3);busy.store(false);}
       else{
         scanStarted=now;
         int n=WiFi.scanNetworks(true,false);
@@ -135,7 +137,11 @@ void networkWorker(void*){
         finishScan(n);scanning=false;
       }
     }
-    if(!scanning && !testing && commands && xQueueReceive(commands,&candidate,0)==pdTRUE){
+    if(!scanning && !testing && !candidatePending && commands && xQueueReceive(commands,&candidate,0)==pdTRUE){
+      candidateQueuedAt=now;candidatePending=true;
+    }
+    if(candidatePending && uint32_t(now-candidateQueuedAt)>=1500){
+      candidatePending=false;
       if(!apActive.load() && !startAP()){
         result.store(3);busy.store(false);
       }else{
@@ -149,12 +155,12 @@ void networkWorker(void*){
         if(persist(candidate)){
           saved=candidate;result.store(2);grace=true;completedAt=now;
         }else{
-          result.store(4);connect(saved);connected=false;lastAttempt=millis();
+          result.store(4);grace=true;completedAt=now;connect(saved);connected=false;lastAttempt=millis();
         }
         testing=false;busy.store(false);
         memset(&candidate,0,sizeof(candidate));
       }else if(uint32_t(now-lastAttempt)>=30000){
-        result.store(3);testing=false;busy.store(false);
+        result.store(3);grace=true;completedAt=now;testing=false;busy.store(false);
         memset(&candidate,0,sizeof(candidate));
         connect(saved);connected=false;lastAttempt=millis();offlineSince=lastAttempt;
       }
@@ -177,7 +183,7 @@ void networkWorker(void*){
 }
 bool authorized(AsyncWebServerRequest* r){
 #ifdef GAGGUINO_OTA_PASSWORD
-  return apActive.load() && r->client()->localIP()==WiFi.softAPIP() &&
+  return (WiFi.status()==WL_CONNECTED || (apActive.load() && r->client()->localIP()==WiFi.softAPIP())) &&
     r->authenticate("ota",GAGGUINO_OTA_PASSWORD);
 #else
   return false;
@@ -216,6 +222,17 @@ void wifiManagerBegin(){
     Serial.println("WiFi: worker unavailable; local control remains available");
 }
 void wifiManagerRegisterPortal(AsyncWebServer& server){
+  server.on("/api/wifi/status",HTTP_GET,[](AsyncWebServerRequest* r){
+    bool connected=WiFi.status()==WL_CONNECTED;
+    String json=String("{\"connected\":")+(connected?"true":"false")+
+      ",\"ssid\":"+jsonString(connected?WiFi.SSID():String(""))+
+      ",\"ip\":"+jsonString(connected?WiFi.localIP().toString():String(""))+
+      ",\"rssi\":"+String(connected?WiFi.RSSI():0)+
+      ",\"ap\":"+(apActive.load()?"true":"false")+
+      ",\"busy\":"+(busy.load()?"true":"false")+
+      ",\"result\":"+String(result.load())+"}";
+    auto* response=r->beginResponse(200,"application/json",json);response->addHeader("Cache-Control","no-store");r->send(response);
+  });
   server.on("/wifi-setup",HTTP_GET,[](AsyncWebServerRequest* r){
     if(!apActive.load() || r->client()->localIP()!=WiFi.softAPIP()){r->send(404);return;}
     r->send_P(200,"text/html",portal);
