@@ -310,7 +310,7 @@ void initWebServerControllers() {
       String(ESP.getSketchSize()) + "}";
 #ifdef GAGGUINO_OTA_MAINTENANCE
     json.remove(json.length()-1);
-    json += ",\"rollbackApiVersion\":1,\"rollbackError\":" + String(rollbackError.load()) + "}";
+    json += ",\"rollbackApiVersion\":1,\"rollbackError\":" + String(rollbackError.load()) + ",\"maintenanceExitApiVersion\":1,\"maintenanceExitState\":" + String((unsigned)maintenanceExitState.load()) + "}";
 #endif
     auto* response = request->beginResponse(200, "application/json", json);
     response->addHeader("Cache-Control", "no-store");
@@ -333,6 +333,15 @@ void initWebServerControllers() {
       return;
     }
     request->send(202, "text/plain", "Requested; poll /api/system/ota");
+  });
+  server.on("/api/system/ota/exit-maintenance", HTTP_POST, [](AsyncWebServerRequest *r) {
+    if (!r->authenticate("ota", GAGGUINO_OTA_PASSWORD)) { r->requestAuthentication(); return; }
+    if (otaMode.load()!=OtaMode::MAINTENANCE) { r->send(409,"text/plain","Not in Arduino OTA maintenance"); return; }
+    uint8_t expected=maintenanceExitState.load();
+    if ((expected!=0 && expected!=2) || !maintenanceExitState.compare_exchange_strong(expected,1)) {
+      r->send(409,"text/plain","OTA transfer or restart active"); return;
+    }
+    r->send(202,"text/plain","Restart requested");
   });
   server.on("/api/system/ota/web-maintenance", HTTP_POST, [](AsyncWebServerRequest *request) {
     if (!request->authenticate("ota", GAGGUINO_OTA_PASSWORD)) {
