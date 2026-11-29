@@ -819,6 +819,22 @@
   document.querySelectorAll("[data-lang]").forEach(b=>b.addEventListener("click",mqttLabels));
   setInterval(()=>{if(currentPage()==="system")mqttRefresh();},5000);
   mqttLabels();if(currentPage()==="system")mqttRefresh();
+  // Stream a single binary HTTP body, with browser-side progress.
+  function uploadBinary(path,auth,file,onProgress){
+    return new Promise((resolve,reject)=>{
+      const xhr=new XMLHttpRequest();
+      xhr.open("POST",path);
+      xhr.setRequestHeader("Authorization",auth);
+      xhr.setRequestHeader("Content-Type","application/octet-stream");
+      xhr.timeout=300000;
+      xhr.upload.onprogress=e=>{if(e.lengthComputable)onProgress(e.loaded,e.total);};
+      xhr.onload=()=>{if(xhr.status>=200&&xhr.status<300)resolve(xhr.responseText);else reject(Error("HTTP "+xhr.status+" "+xhr.responseText));};
+      xhr.onerror=()=>reject(Error("Binary stream network error"));
+      xhr.ontimeout=()=>reject(Error("Binary stream timeout"));
+      xhr.onabort=()=>reject(Error("Binary stream aborted"));
+      xhr.send(file);
+    });
+  }
   // Firmware update; the password stays in memory only.
   const otaWords={
     uk:{title:"Оновлення прошивки",running:"Активний розділ",next:"Розділ оновлення",space:"Доступний розмір",password:"Пароль OTA",file:"Файл прошивки (.bin)",md5:"MD5 файлу",hint:"Лише файл застосунку. Не використовуйте merged.bin або образ LittleFS. Оновлення вимикає нагрівач і помпу.",refresh:"Оновити стан",upload:"Оновити прошивку",confirm:"Перейти в режим обслуговування та оновити прошивку? Вимкніть пролив і пару.",sending:"Передавання",failed:"Помилка оновлення. Режим обслуговування може залишатися активним",reboot:"Запис підтверджено. Очікування перезапуску…",verified:"ESP32 завантажилася з нового розділу.",unknown:"Не вдалося підтвердити перезапуск. Перевірте Serial Monitor.",invalid:"Некоректний файл або розмір",states:{normal:"Готово",rejected:"Відхилено",requested:"Очікування",web_maintenance:"Веб-обслуговування",maintenance:"Arduino OTA",disabled:"Вимкнено",bench:"Стенд"}},
@@ -833,7 +849,7 @@
       $("otaState").textContent=otaData?(ow().states[otaData.state]||otaData.state):"—";
       $("otaUpload").disabled=otaBusy||!otaData||!otaData.ready||!["normal","rejected","web_maintenance"].includes(otaData.state);
       $("otaRefresh").disabled=otaBusy;
-      for(const id of ["otaPassword","otaFile","otaMd5"])$(id).disabled=otaBusy;
+      for(const id of ["otaPassword","otaFile"])$(id).disabled=otaBusy;
     }
     async function otaRead(){
       const r=await fetch("/api/system/ota",{cache:"no-store",signal:AbortSignal.timeout(5000)});
@@ -850,8 +866,8 @@
     $("otaForm").addEventListener("submit",async e=>{
       e.preventDefault();
       if(otaBusy||!otaData)return;
-      const file=$("otaFile").files[0],md5=$("otaMd5").value.trim().toLowerCase();
-      if(!file||!file.name.toLowerCase().endsWith(".bin")||file.size<1024||file.size>otaData.nextBytes||!/^[0-9a-f]{32}$/.test(md5)){ $("otaResult").textContent=ow().invalid;return; }
+      const file=$("otaFile").files[0];
+      if(!file||!file.name.toLowerCase().endsWith(".bin")||file.size<1024||file.size>otaData.nextBytes){ $("otaResult").textContent=ow().invalid;return; }
       if(!confirm(ow().confirm))return;
       const bytes=new TextEncoder().encode("ota:"+$("otaPassword").value);
       const auth="Basic "+btoa(String.fromCharCode(...bytes));
@@ -865,22 +881,20 @@
       let began=false,finishing=false;
       try{
         const initial=await otaRead(),old=initial.running;
-        if(initial.apiVersion!==2)throw Error("OTA API version mismatch; update firmware first");
+        if(initial.apiVersion!==3)throw Error("OTA API version mismatch; update firmware first");
         if(initial.state!=="web_maintenance"){
           await post("web-maintenance");
           let ready=false;
           for(let i=0;i<20;i++){await sleep(250);const d=await otaRead();if(d.state==="web_maintenance"){ready=true;break;}if(d.state==="rejected")throw Error(ow().states.rejected);if(d.state==="maintenance")throw Error("Wrong maintenance mode; restart ESP32");}
           if(!ready)throw Error("Maintenance timeout");
         }
+        const md5=assetMD5(new Uint8Array(await file.arrayBuffer()));
         await post("begin?size="+file.size+"&md5="+md5);began=true;
-        for(let offset=0;offset<file.size;){
-          const data=new Uint8Array(await file.slice(offset,offset+1024).arrayBuffer());
-          const hex=Array.from(data,b=>b.toString(16).padStart(2,"0")).join("");
-          const count=Number(await post("chunk",new URLSearchParams({offset:String(offset),hex})));
-          if(count!==offset+data.length)throw Error("Invalid acknowledgement");
-          offset=count;const percent=Math.floor(100*offset/file.size);$("otaProgress").value=percent;$("otaResult").textContent=ow().sending+" "+percent+"%";
-        }
-        finishing=true;await post("finish");began=false;
+        const count=Number(await uploadBinary("/api/system/ota/stream",auth,file,(loaded,total)=>{
+          const percent=Math.min(99,Math.floor(100*loaded/total));$("otaProgress").value=percent;$("otaResult").textContent=ow().sending+" "+percent+"%";
+        }));
+        if(count!==file.size)throw Error("Invalid stream acknowledgement");
+        finishing=true;await post("finish");began=false;$("otaProgress").value=100;
         $("otaResult").textContent=ow().reboot;
         let verified=false;
         for(let i=0;i<30;i++){await sleep(1500);try{const d=await otaRead();if(d.running!==old&&d.state==="normal"){verified=true;break;}}catch(_){}}
@@ -933,20 +947,18 @@
       const total=files.reduce((sum,x)=>sum+x[2].size,0);
       $("assetProgress").value=0;
       try{
-        let d=await read();if(d.assetApiVersion!==1)throw Error("Asset API version mismatch");
+        let d=await read();if(d.assetApiVersion!==2)throw Error("Asset API version mismatch");
         if(d.state!=="asset_maintenance"){await post("maintenance");let ready=false;for(let i=0;i<20;i++){await pause(250);d=await read();if(d.state==="asset_maintenance"){ready=true;break;}if(d.state==="rejected")break;}if(!ready)throw Error("Maintenance unavailable");}
         for(const [key,name,file] of files){
           const bytes=new Uint8Array(await file.arrayBuffer());
           await post("begin?key="+key+"&size="+bytes.length+"&md5="+assetMD5(bytes));begun=true;
-          for(let offset=0;offset<bytes.length;){
-            const chunk=bytes.subarray(offset,offset+1024),hex=Array.from(chunk,b=>b.toString(16).padStart(2,"0")).join("");
-            const count=Number(await post("chunk",new URLSearchParams({offset:String(offset),hex})));
-            if(count!==offset+chunk.length)throw Error("Invalid acknowledgement");
-            offset=count;$("assetProgress").value=Math.floor(100*(committed+offset)/total);$("assetResult").textContent=name+" "+$("assetProgress").value+"%";
-          }
+          const count=Number(await uploadBinary("/api/system/assets/stream",auth,file,(loaded)=>{
+            $("assetProgress").value=Math.min(99,Math.floor(100*(committed+loaded)/total));$("assetResult").textContent=name+" "+$("assetProgress").value+"%";
+          }));
+          if(count!==bytes.length)throw Error("Invalid stream acknowledgement");
           await post("finish");begun=false;committed+=bytes.length;
         }
-        await post("reboot");$("assetResult").textContent=aw().done;
+        $("assetProgress").value=100;await post("reboot");$("assetResult").textContent=aw().done;
         for(let i=0;i<30;i++){await pause(1500);try{const d=await read();if(d.state==="normal"||d.state==="rejected"){location.reload();break;}}catch(_){}}
       }catch(e){if(begun)try{await post("abort");}catch(_){}$("assetResult").textContent=aw().failed+" ("+e.message+")";}
       finally{controls.forEach(n=>n.disabled=false);}
