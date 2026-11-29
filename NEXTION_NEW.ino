@@ -197,9 +197,41 @@ void loop() {
   pumpPower = 0;
   heatPower = 0;
   boiler.setHeatPower(0);
-  firmwareOtaBenchPoll(otaPartitionsReady);
+  firmwareOtaPoll(otaPartitionsReady);
   delay(2);
   return;
+#endif
+#ifdef GAGGUINO_OTA_MAINTENANCE
+  if (otaMode.load() == OtaMode::REQUESTED) {
+    if (!otaPartitionsReady || stopWatch.getIsFlow() || isSteaming ||
+        digitalRead(BUTTON_PIN) == LOW || digitalRead(STEAM_BUTTON_PIN) == LOW ||
+        publishedBoilerOvertempTrip.load()) {
+      otaRequestRejected.store(true);
+      otaMode.store(OtaMode::NORMAL);
+    } else {
+      updatePumpGateEnabled(false);
+      pumpPower = 0;
+      heatPower = 0;
+      boiler.setHeatPower(0);
+      boilerPid.resetState();
+      pumpPid.resetState();
+      if (shadowBoilerInitialized) shadowBoilerPid.resetState();
+      pendingWebReboot.store(false);
+      otaMode.store(OtaMode::MAINTENANCE);
+      Serial.println("OTA: maintenance active; outputs inhibited");
+    }
+  }
+  if (otaMode.load() == OtaMode::MAINTENANCE) {
+    // Never resume control in this boot, including after transfer failure.
+    updatePumpGateEnabled(false);
+    pumpPower = 0;
+    heatPower = 0;
+    boiler.setHeatPower(0);
+    pendingWebReboot.store(false);
+    firmwareOtaPoll(otaPartitionsReady);
+    delay(2);
+    return;
+  }
 #endif
   const uint32_t loopStartedUs = micros();
   const uint32_t loopStartedMs = millis();
