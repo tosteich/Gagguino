@@ -61,6 +61,11 @@ void ARDUINO_ISR_ATTR onLmtTimer() {
 void checkThermoPulsesCounter() {
   if (timeToCheckCounter) {
     timeToCheckCounter = false;
+    static uint32_t previousSampleUs=0;
+    const uint32_t nowUs=micros();
+    const uint32_t gap=nowUs-previousSampleUs;
+    if(previousSampleUs && gap>=15000u) recordBrewDiag((21u<<24)|(gap>0xffffffu?0xffffffu:gap));
+    previousSampleUs=nowUs;
     checkCounter();
   }
 }
@@ -68,6 +73,7 @@ void checkThermoPulsesCounter() {
 void checkCounter() {
   int count = 0;
   if (pcnt_unit_get_count(lmtPcntUnit, &count) != ESP_OK) {
+    recordBrewDiag(24u<<24);
 #ifdef GAGGUINO_LMT_BENCH_TEST
     ++benchPcntErrors;
 #endif
@@ -102,6 +108,10 @@ void checkCounter() {
   oldPulseCount = 0;
   lastPcntChangeMs = nowMs;
   const bool accepted = temperatureGuard.accept(pulseCounter, nowMs);
+  if(!accepted) {
+    const unsigned kind=(pulseCounter<TemperatureGuard::kMinPulses || pulseCounter>TemperatureGuard::kMaxPulses)?20u:25u;
+    recordBrewDiag((kind<<24)|(uint32_t(pulseCounter)&0xffffffu));
+  }
 #ifdef GAGGUINO_LMT_BENCH_TEST
   ++benchCompleteFrames;
   benchLastFrameCount = pulseCounter;
