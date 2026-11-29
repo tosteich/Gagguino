@@ -299,7 +299,7 @@ void initWebServerControllers() {
       (mode == OtaMode::REQUESTED || mode == OtaMode::WEB_REQUESTED) ? "requested" :
       otaRequestRejected.load() ? "rejected" : "normal";
 #endif
-    String json = String("{\"state\":\"") + state + "\",\"ready\":" +
+    String json = String("{\"apiVersion\":2,\"state\":\"") + state + "\",\"ready\":" +
       (otaPartitionsReady ? "true" : "false") + ",\"running\":\"" +
       (running ? running->label : "") + "\",\"next\":\"" +
       (next ? next->label : "") + "\",\"nextBytes\":" +
@@ -320,7 +320,24 @@ void initWebServerControllers() {
       return;
     }
     OtaMode expected = OtaMode::NORMAL;
-    const OtaMode desired = request->hasParam("web") ? OtaMode::WEB_REQUESTED : OtaMode::REQUESTED;
+    const OtaMode desired = OtaMode::REQUESTED;
+    if (!otaMode.compare_exchange_strong(expected, desired)) {
+      request->send(409, "text/plain", "Maintenance already requested or active");
+      return;
+    }
+    request->send(202, "text/plain", "Requested; poll /api/system/ota");
+  });
+  server.on("/api/system/ota/web-maintenance", HTTP_POST, [](AsyncWebServerRequest *request) {
+    if (!request->authenticate("ota", GAGGUINO_OTA_PASSWORD)) {
+      request->requestAuthentication();
+      return;
+    }
+    if (!otaPartitionsReady) {
+      request->send(409, "text/plain", "OTA partitions unavailable");
+      return;
+    }
+    OtaMode expected = OtaMode::NORMAL;
+    const OtaMode desired = OtaMode::WEB_REQUESTED;
     if (!otaMode.compare_exchange_strong(expected, desired)) {
       request->send(409, "text/plain", "Maintenance already requested or active");
       return;
