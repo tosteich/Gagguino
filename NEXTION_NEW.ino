@@ -203,9 +203,10 @@ void loop() {
   return;
 #endif
 #ifdef GAGGUINO_OTA_MAINTENANCE
-  if (otaMode.load() == OtaMode::REQUESTED || otaMode.load() == OtaMode::WEB_REQUESTED || otaMode.load() == OtaMode::ASSET_REQUESTED) {
+  if (otaMode.load() == OtaMode::REQUESTED || otaMode.load() == OtaMode::WEB_REQUESTED || otaMode.load() == OtaMode::ASSET_REQUESTED || otaMode.load() == OtaMode::ROLLBACK_REQUESTED) {
     const bool webRequested = otaMode.load() == OtaMode::WEB_REQUESTED;
     const bool assetRequested = otaMode.load() == OtaMode::ASSET_REQUESTED;
+    const bool rollbackRequested = otaMode.load() == OtaMode::ROLLBACK_REQUESTED;
     if (!otaPartitionsReady || stopWatch.getIsFlow() || isSteaming ||
         digitalRead(BUTTON_PIN) == LOW || digitalRead(STEAM_BUTTON_PIN) == LOW ||
         publishedBoilerOvertempTrip.load()) {
@@ -220,11 +221,12 @@ void loop() {
       pumpPid.resetState();
       if (shadowBoilerInitialized) shadowBoilerPid.resetState();
       pendingWebReboot.store(false);
-      otaMode.store(assetRequested ? OtaMode::ASSET_MAINTENANCE : webRequested ? OtaMode::WEB_MAINTENANCE : OtaMode::MAINTENANCE);
+      otaMode.store(rollbackRequested ? OtaMode::ROLLBACK_MAINTENANCE : assetRequested ? OtaMode::ASSET_MAINTENANCE : webRequested ? OtaMode::WEB_MAINTENANCE : OtaMode::MAINTENANCE);
       Serial.println("OTA: maintenance active; outputs inhibited");
+      if (rollbackRequested) firmwareRollback();
     }
   }
-  if (otaMode.load() == OtaMode::MAINTENANCE || otaMode.load() == OtaMode::WEB_MAINTENANCE || otaMode.load() == OtaMode::ASSET_MAINTENANCE) {
+  if (otaMode.load() == OtaMode::MAINTENANCE || otaMode.load() == OtaMode::WEB_MAINTENANCE || otaMode.load() == OtaMode::ASSET_MAINTENANCE || otaMode.load() == OtaMode::ROLLBACK_MAINTENANCE) {
     // Never resume control in this boot, including after transfer failure.
     updatePumpGateEnabled(false);
     pumpPower = 0;
@@ -232,7 +234,7 @@ void loop() {
     boiler.setHeatPower(0);
     pendingWebReboot.store(false);
     if (otaMode.load() == OtaMode::ASSET_MAINTENANCE) { pollWebAsset(shotArchive.filesystemMutex()); webOtaPoll(); }
-    else if (otaMode.load() == OtaMode::WEB_MAINTENANCE) webOtaPoll();
+    else if (otaMode.load() == OtaMode::WEB_MAINTENANCE || otaMode.load() == OtaMode::ROLLBACK_MAINTENANCE) webOtaPoll();
     else firmwareOtaPoll(otaPartitionsReady);
     delay(2);
     return;
