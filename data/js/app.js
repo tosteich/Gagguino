@@ -894,4 +894,62 @@
     window.addEventListener("hashchange",()=>{if(currentPage()==="system")otaRefresh();});
     otaLabels();if(currentPage()==="system")otaRefresh();
   }
+  // MD5 of a bounded file; integrity check only, not authentication.
+  function assetMD5(bytes){
+    const n=bytes.length, padded=new Uint8Array(Math.ceil((n+9)/64)*64);
+    padded.set(bytes);padded[n]=128;
+    const dv=new DataView(padded.buffer);dv.setUint32(padded.length-8,n*8,true);
+    const shifts=[7,12,17,22,5,9,14,20,4,11,16,23,6,10,15,21];
+    const k=Array.from({length:64},(_,i)=>Math.floor(Math.abs(Math.sin(i+1))*4294967296)>>>0);
+    let A=0x67452301,B=0xefcdab89,C=0x98badcfe,D=0x10325476;
+    for(let off=0;off<padded.length;off+=64){
+      let a=A,b=B,c=C,d=D;
+      for(let i=0;i<64;i++){
+        let f,g;if(i<16){f=(b&c)|(~b&d);g=i;}else if(i<32){f=(d&b)|(~d&c);g=(5*i+1)%16;}else if(i<48){f=b^c^d;g=(3*i+5)%16;}else{f=c^(b|~d);g=(7*i)%16;}
+        const x=(a+f+k[i]+dv.getUint32(off+4*g,true))|0,sh=shifts[(i>>4)*4+i%4];
+        const next=(b+((x<<sh)|(x>>>(32-sh))))|0;a=d;d=c;c=b;b=next;
+      }
+      A=(A+a)|0;B=(B+b)|0;C=(C+c)|0;D=(D+d)|0;
+    }
+    return [A,B,C,D].map(v=>[0,8,16,24].map(sh=>((v>>>sh)&255).toString(16).padStart(2,"0")).join("")).join("");
+  }
+  if($("assetForm")){
+    const words={uk:{title:"Оновлення веб-інтерфейсу",password:"Пароль OTA",hint:"Архів проливів не змінюється. Оновлюйте лише довірені файли.",upload:"Оновити файли",confirm:"Вимкніть пролив і пару. Оновити вибрані файли та перезапустити ESP32?",empty:"Виберіть хоча б один файл.",done:"Файли збережено. Перезапуск ESP32…",failed:"Помилка; вже збережені файли не скасовано",invalid:"Некоректне ім’я або розмір файлу"},en:{title:"Web interface update",password:"OTA password",hint:"Shot archive is not modified. Upload trusted files only.",upload:"Update files",confirm:"Release brew and steam switches. Update selected files and restart ESP32?",empty:"Select at least one file.",done:"Files saved. Restarting ESP32…",failed:"Update failed; previously committed files are not reverted",invalid:"Invalid file name or size"}};
+    const aw=()=>words[language], pause=ms=>new Promise(r=>setTimeout(r,ms));
+    const labels=()=>document.querySelectorAll("[data-asset]").forEach(n=>n.textContent=aw()[n.dataset.asset]);
+    labels();document.querySelectorAll("[data-lang]").forEach(b=>b.addEventListener("click",labels));
+    $("assetForm").addEventListener("submit",async e=>{
+      e.preventDefault();
+      const files=[["js","app.js",$("assetJs").files[0]],["css","style.css",$("assetCss").files[0]],["html","index.html",$("assetHtml").files[0]]].filter(x=>x[2]);
+      if(!files.length){$("assetResult").textContent=aw().empty;return;}
+      if(files.some(([key,name,file])=>file.name!==name||file.size===0||file.size>131072)){$("assetResult").textContent=aw().invalid;return;}
+      if(!confirm(aw().confirm))return;
+      const auth="Basic "+btoa(String.fromCharCode(...new TextEncoder().encode("ota:"+$("assetPassword").value)));
+      $("assetPassword").value="";
+      const controls=Array.from($("assetForm").querySelectorAll("input,button"));controls.forEach(n=>n.disabled=true);
+      const post=async(path,body)=>{const r=await fetch("/api/system/assets/"+path,{method:"POST",headers:{Authorization:auth},body,signal:AbortSignal.timeout(20000)});if(!r.ok)throw Error("HTTP "+r.status+" "+await r.text());return r.text();};
+      const read=async()=>{const r=await fetch("/api/system/ota",{cache:"no-store",signal:AbortSignal.timeout(5000)});if(!r.ok)throw Error(r.status);return r.json();};
+      let begun=false,committed=0;
+      const total=files.reduce((sum,x)=>sum+x[2].size,0);
+      $("assetProgress").value=0;
+      try{
+        let d=await read();if(d.assetApiVersion!==1)throw Error("Asset API version mismatch");
+        if(d.state!=="asset_maintenance"){await post("maintenance");let ready=false;for(let i=0;i<20;i++){await pause(250);d=await read();if(d.state==="asset_maintenance"){ready=true;break;}if(d.state==="rejected")break;}if(!ready)throw Error("Maintenance unavailable");}
+        for(const [key,name,file] of files){
+          const bytes=new Uint8Array(await file.arrayBuffer());
+          await post("begin?key="+key+"&size="+bytes.length+"&md5="+assetMD5(bytes));begun=true;
+          for(let offset=0;offset<bytes.length;){
+            const chunk=bytes.subarray(offset,offset+1024),hex=Array.from(chunk,b=>b.toString(16).padStart(2,"0")).join("");
+            const count=Number(await post("chunk",new URLSearchParams({offset:String(offset),hex})));
+            if(count!==offset+chunk.length)throw Error("Invalid acknowledgement");
+            offset=count;$("assetProgress").value=Math.floor(100*(committed+offset)/total);$("assetResult").textContent=name+" "+$("assetProgress").value+"%";
+          }
+          await post("finish");begun=false;committed+=bytes.length;
+        }
+        await post("reboot");$("assetResult").textContent=aw().done;
+        for(let i=0;i<30;i++){await pause(1500);try{const d=await read();if(d.state==="normal"||d.state==="rejected"){location.reload();break;}}catch(_){}}
+      }catch(e){if(begun)try{await post("abort");}catch(_){}$("assetResult").textContent=aw().failed+" ("+e.message+")";}
+      finally{controls.forEach(n=>n.disabled=false);}
+    });
+  }
 })();
