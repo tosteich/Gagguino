@@ -23,7 +23,7 @@
     <main class="content">
       <header class="topbar">
         <div><p class="eyebrow">GAGGIA <span class="eyebrow-separator">/</span> ESPRESSO CONTROLLER</p><h1 id="pageTitle"><span data-i18n="s0">Огляд</span></h1></div>
-        <div class="header-actions"><div class="language-switch" role="group" aria-label="Language"><button type="button" class="lang-option active" data-lang="uk" aria-pressed="true">УКР</button><button type="button" class="lang-option" data-lang="en" aria-pressed="false">ENG</button></div><span id="connectionBadge" class="status-badge"><span data-i18n="s6">Немає з'єднання</span></span></div>
+        <div class="header-actions"><span id="manualIndicator" class="status-badge manual-indicator" hidden data-ota="manualTitle">Режим обслуговування</span><div class="language-switch" role="group" aria-label="Language"><button type="button" class="lang-option active" data-lang="uk" aria-pressed="true">УКР</button><button type="button" class="lang-option" data-lang="en" aria-pressed="false">ENG</button></div><span id="connectionBadge" class="status-badge"><span data-i18n="s6">Немає з'єднання</span></span></div>
       </header>
 
       <section id="page-dashboard" class="page">
@@ -133,6 +133,15 @@
               <button class="btn danger" type="button" id="rebootButton"><span data-i18n="s58">Перезапустити ESP32</span></button>
               <p id="systemActionStatus" class="muted" role="status" aria-live="polite"></p>
             </article>
+            <article class="card mqtt-card update-card" id="manualCard">
+              <div class="mqtt-heading"><h2><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 6a5 5 0 0 0-6 6L3 17l4 4 5-5a5 5 0 0 0 6-6l-4 4-4-4z"/></svg><span data-ota="manualTitle">Режим обслуговування</span></h2><span id="manualState" class="status-badge">—</span></div>
+              <form id="manualForm" autocomplete="off">
+                <div class="mqtt-fields"><div><label for="manualPassword" data-ota="password">Пароль OTA</label><input id="manualPassword" type="password" required minlength="8" autocomplete="new-password"></div></div>
+                <p class="hint" data-ota="manualHint">Нагрівач і помпа вимкнені, моніторинг продовжує працювати.</p>
+                <div class="mqtt-actions"><button type="submit" class="btn primary" id="manualToggle" disabled>—</button></div>
+                <p id="manualResult" class="muted" role="status" aria-live="polite"></p>
+              </form>
+            </article>
             <article class="card mqtt-card update-card" id="assetCard">
               <div class="mqtt-heading"><h2><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 8h18m-11 4-3 2 3 2m4-4 3 2-3 2"/></svg><span data-asset="title">Оновлення веб-інтерфейсу</span></h2></div>
               <form id="assetForm" autocomplete="off">
@@ -161,7 +170,7 @@
                 <p class="hint" data-ota="hint">Лише файл застосунку. Не використовуйте merged.bin або образ LittleFS. Оновлення вимикає нагрівач і помпу.</p>
                 <progress id="otaProgress" value="0" max="100" class="update-progress"></progress>
                 <div class="mqtt-actions update-actions"><button type="button" class="btn secondary" id="otaRefresh" data-ota="refresh">Оновити стан</button><button type="submit" class="btn primary" id="otaUpload" disabled data-ota="upload">Оновити прошивку</button></div>
-                <div class="update-rollback"><button type="button" class="btn secondary" id="otaMaintenance" disabled data-ota="maintenance">Увімкнути режим обслуговування</button><button type="button" class="btn secondary" id="otaExitMaintenance" hidden disabled data-ota="exitMaintenance">Вийти та перезапустити</button><p class="hint" data-ota="maintenanceHint">Для Arduino OTA. Нагрівач і помпа вимкнені до перезапуску.</p></div>
+                <div class="update-rollback"><button type="button" class="btn secondary" id="otaMaintenance" disabled data-ota="maintenance">Увімкнути Arduino OTA</button><button type="button" class="btn secondary" id="otaExitMaintenance" hidden disabled data-ota="exitMaintenance">Вийти та перезапустити</button><p class="hint" data-ota="maintenanceHint">Для Arduino OTA. Нагрівач і помпа вимкнені до перезапуску.</p></div>
                 <div class="update-rollback"><button type="button" class="btn danger" id="otaRollback" disabled data-ota="rollback">Відкотити прошивку</button>
                 <p class="hint" data-ota="rollbackHint">Попередній розділ може містити несумісну прошивку. Веб-файли та налаштування не відкочуються.</p></div>
                 <p id="otaResult" class="muted" role="status" aria-live="polite"></p>
