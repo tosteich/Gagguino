@@ -1,7 +1,7 @@
 # Firmware OTA and maintenance modes
 
 Branch: `feature/firmware-ota`. ESP32 Arduino Core **3.3.12**, ESP32 Dev Module.
-Status: functional bench tests reported successful through implementation commit `6225b65` (2026-11-29). Installed-machine validation remains outstanding.
+Status: functional bench tests reported successful through implementation commit `6225b65` (2026-11-29). Browser firmware OTA on the installed coffee machine was reported successful on 2026-11-29; broader installed-machine validation remains outstanding.
 
 ## Safety and first installation
 
@@ -79,10 +79,10 @@ All following operations are POST and require OTA credentials (username `ota`).
 Example (Windows PowerShell; substitute actual IP):
 ```powershell
 curl.exe http://10.0.0.180/api/system/ota
-curl.exe --digest -u ota -X POST http://10.0.0.180/api/system/ota/maintenance
+curl.exe --basic -u ota -X POST http://10.0.0.180/api/system/ota/maintenance
 curl.exe http://10.0.0.180/api/system/ota
 ```
-curl prompts for password. HTTP 202 means queued, not accepted by the main loop. 409 indicates rejected state/conflict, 503 busy lock/filesystem, 400 invalid input or incomplete transfer. Browser uses Basic authentication on plain HTTP; use a trusted isolated LAN, never expose OTA to the internet. MD5 is an integrity check, not a firmware signature.
+curl prompts for password. HTTP 202 means queued, not accepted by the main loop. 409 indicates rejected state/conflict, 503 busy lock/filesystem, 400 invalid input or incomplete transfer. Incorrect or missing OTA credentials now return HTTP 401 with a plain-text error and no WWW-Authenticate challenge. The matching browser UI displays a localized incorrect-password message instead of opening the browser login dialog. CLI clients must send Basic credentials directly (for example, curl --basic -u ota). Browser uses Basic authentication on plain HTTP; use a trusted isolated LAN, never expose OTA to the internet. MD5 is an integrity check, not a firmware signature.
 
 Use Serial Monitor at 9600 baud (COM5 on the tested board). Expected diagnostic messages include:
 ```
@@ -149,7 +149,7 @@ Web OTA: recovery restart
 
 Example recovery request (only after the transfer has stopped):
 ```powershell
-curl.exe --digest -u ota -X POST http://10.0.0.180/api/system/ota/web-exit
+curl.exe --basic -u ota -X POST http://10.0.0.180/api/system/ota/web-exit
 curl.exe http://10.0.0.180/api/system/ota
 ```
 HTTP 202 confirms queuing only; check state or webRecoveryExit to confirm the outcome.
@@ -160,4 +160,4 @@ Reported successful isolated-board tests: Arduino OTA, browser firmware upload a
 
 Before installed-machine testing, verify GPIO14/GPIO18 with instrumentation, including switches held during startup, maintenance and restart; verify no-Wi-Fi operation, normal brew/steam, PID response, and telemetry. Repeat after any firmware changes. Keep mains disconnected for bench tests.
 
-Known limitations: no automatic rollback, no atomic multi-asset update, no unified pre-restart switch check across all OTA paths (startup interlock is the fallback for the current build), potential concurrent Arduino OTA start/exit state race deliberately deferred, possible dropped stream chunk when a try-lock fails (length/MD5 validation prevents successful incomplete commit); transfer diagnostics are volatile and not every failure is captured by a dedicated code. No extended heap fragmentation test or installed-machine OTA validation has been recorded.
+Known limitations: no automatic rollback, no atomic multi-asset update, no unified pre-restart switch check across all OTA paths (startup interlock is the fallback for the current build), potential concurrent Arduino OTA start/exit state race deliberately deferred, possible dropped stream chunk when a try-lock fails (length/MD5 validation prevents successful incomplete commit); transfer diagnostics are volatile and not every failure is captured by a dedicated code. No extended heap fragmentation test or complete installed-machine acceptance suite has been recorded. On 2026-11-29 the operator reported that an incorrect password was rejected (the previous firmware opened a browser login dialog), followed by successful browser firmware OTA with the correct password on the working machine. The plain-401/UI improvement in implementation commit `be51eb4` still requires verification with wrong and correct passwords, preferably on the isolated board first.
