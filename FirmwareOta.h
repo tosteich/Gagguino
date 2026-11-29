@@ -27,6 +27,8 @@ enum class OtaMode : uint8_t { NORMAL, REQUESTED, MAINTENANCE, WEB_REQUESTED, WE
 static std::atomic<OtaMode> otaMode{OtaMode::NORMAL};
 static std::atomic<bool> otaRequestRejected{false};
 static std::atomic<int> rollbackError{0};
+// 0 idle, 1 exit queued, 2 exit rejected, 3 Arduino OTA transfer active.
+static std::atomic<uint8_t> maintenanceExitState{0};
 static std::atomic<bool> webOtaReboot{false};
 static std::atomic<uint32_t> webOtaRebootAt{0};
 static std::atomic_flag webOtaLock = ATOMIC_FLAG_INIT;
@@ -91,6 +93,9 @@ inline void firmwareOtaPoll(bool partitionsReady) {
   if (!firmwareOtaStarted) {
     ArduinoOTA.setPassword(GAGGUINO_OTA_PASSWORD);
     ArduinoOTA.onStart([]() {
+#ifdef GAGGUINO_OTA_MAINTENANCE
+      maintenanceExitState.store(3);
+#endif
       if (ArduinoOTA.getCommand() != U_FLASH) {
         Update.abort();
         Serial.println("OTA: filesystem upload rejected");
@@ -99,6 +104,9 @@ inline void firmwareOtaPoll(bool partitionsReady) {
     ArduinoOTA.onEnd([]() { Serial.println("OTA: complete"); });
     ArduinoOTA.onError([](ota_error_t error) {
       Update.abort();
+#ifdef GAGGUINO_OTA_MAINTENANCE
+      if (maintenanceExitState.load()==3) maintenanceExitState.store(0);
+#endif
       Serial.printf("OTA: error %u; outputs remain inhibited\n", (unsigned)error);
     });
     ArduinoOTA.begin();
