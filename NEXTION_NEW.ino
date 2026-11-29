@@ -203,6 +203,65 @@ void loop() {
   return;
 #endif
 #ifdef GAGGUINO_OTA_MAINTENANCE
+  if (otaMode.load()==OtaMode::MANUAL_REQUESTED) {
+    if (stopWatch.getIsFlow() || isSteaming || digitalRead(BUTTON_PIN)==LOW ||
+        digitalRead(STEAM_BUTTON_PIN)==LOW) {
+      otaRequestRejected.store(true);
+      otaMode.store(OtaMode::NORMAL);
+    } else {
+      updatePumpGateEnabled(false);
+      pumpPower=0; heatPower=0; boiler.setHeatPower(0);
+      pumpPid.resetState(); boilerPid.resetState();
+      if(shadowBoilerInitialized) shadowBoilerPid.resetState();
+      pumpPressureWasValid=false; boilerPidSensorWasFresh=false; shadowBoilerPower=-1;
+      manualExitRejected.store(false);
+      manualMonitoring.store(true);
+      otaMode.store(OtaMode::MANUAL_MONITORING);
+      Serial.println("Manual maintenance: monitoring active; outputs inhibited");
+    }
+  }
+  if (otaMode.load()==OtaMode::MANUAL_EXIT_REQUESTED) {
+    if (digitalRead(BUTTON_PIN)==LOW || digitalRead(STEAM_BUTTON_PIN)==LOW ||
+        publishedBoilerOvertempTrip.load() || !temperatureGuard.fresh(millis()) ||
+        !(currentTemperature>0 && currentTemperature<145) || !manometer.isValid()) {
+      manualExitRejected.store(true);
+      otaMode.store(OtaMode::MANUAL_MONITORING);
+    } else {
+      pumpPid.resetState(); boilerPid.resetState();
+      if(shadowBoilerInitialized) shadowBoilerPid.resetState();
+      pumpPressureWasValid=false; boilerPidSensorWasFresh=false;
+      manualMonitoring.store(false);
+      otaRequestRejected.store(false);
+      otaMode.store(OtaMode::NORMAL);
+      Serial.println("Manual maintenance: normal control resumed");
+    }
+  }
+  if (manualMonitoring.load()) {
+    updatePumpGateEnabled(false);
+    pumpPower=0; heatPower=0; boiler.setHeatPower(0);
+    pendingWebReboot.store(false);
+    applyPendingWebSettings();
+    myNex.NextionListen();
+    ws.cleanupClients();
+    stopWatch.setWsClients((byte)min(wsClients.load(),255u));
+    checkThermoPulsesCounter();
+    sensorsReadyThisLoop=sensorsTimer.ready();
+    if(sensorsReadyThisLoop) {
+      currentTemperature=thermoLmt.getTemperature();
+      currentPressure=manometer.getPressure();
+      publishedCurrentTemperature.store(currentTemperature);
+      publishedCurrentPressure.store(currentPressure);
+      stopWatch.run(ws,myNex);
+    }
+    const bool fresh=temperatureGuard.fresh(millis());
+    haPublishSnapshot(fresh && currentTemperature>0 && currentTemperature<145 ? currentTemperature : NAN,
+                      manometer.isValid()?currentPressure:NAN,boilerPid.getSetPoint(),NAN,
+                      0,0,stopWatch.getTimerTime(),false,false,isBrewEnabled);
+    firstRefresh();
+    updateUi();
+    delay(2);
+    return;
+  }
   if (otaMode.load() == OtaMode::REQUESTED || otaMode.load() == OtaMode::WEB_REQUESTED || otaMode.load() == OtaMode::ASSET_REQUESTED || otaMode.load() == OtaMode::ROLLBACK_REQUESTED) {
     const bool webRequested = otaMode.load() == OtaMode::WEB_REQUESTED;
     const bool assetRequested = otaMode.load() == OtaMode::ASSET_REQUESTED;
