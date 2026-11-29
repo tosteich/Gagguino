@@ -158,7 +158,7 @@ String brewDiagCsv() {
   String out="seq,uptime_ms,event,value,shot_ms\n";
   if(!out.reserve(16384)) return "";
   const uint32_t start=end>BREW_DIAG_CAPACITY?end-BREW_DIAG_CAPACITY:0;
-  const char* names[]={"unknown","loop_gap_ms","gpio32_high","flow_active","lmt_fresh","overtemp_inhibit","pid_reset_lmt","startup_released","pid_reset_overtemp","gpio32_edges","gpio32_max_high_ms","gpio32_last_low_age_ms"};
+  const char* names[]={"unknown","loop_gap_ms","gpio32_high","flow_active","lmt_fresh","overtemp_inhibit","pid_reset_lmt","startup_released","pid_reset_overtemp","gpio32_edges","gpio32_max_high_ms","gpio32_last_low_age_ms","nextion_listen_us","nextion_read_us","nextion_trigger","nextion_manual_target"};
   for(uint32_t i=start;i<end;++i){
     BrewDiagEvent e;
     portENTER_CRITICAL(&brewDiagMux); e=brewDiag[i % BREW_DIAG_CAPACITY]; portEXIT_CRITICAL(&brewDiagMux);
@@ -290,7 +290,10 @@ void loop() {
     pumpPower=0; heatPower=0; boiler.setHeatPower(0);
     pendingWebReboot.store(false);
     applyPendingWebSettings();
+    { const uint32_t started=micros();
     myNex.NextionListen();
+    const uint32_t elapsed=micros()-started;
+    if(elapsed>=10000u) recordBrewDiag((12u<<24)|(elapsed>0xffffffu?0xffffffu:elapsed)); }
     ws.cleanupClients();
     stopWatch.setWsClients((byte)min(wsClients.load(),255u));
     checkThermoPulsesCounter();
@@ -439,7 +442,10 @@ void loop() {
 #endif
   // Apply queued HTTP updates on the same task as PID calculations.
   applyPendingWebSettings();
-  myNex.NextionListen();
+  { const uint32_t started=micros();
+    myNex.NextionListen();
+    const uint32_t elapsed=micros()-started;
+    if(elapsed>=10000u) recordBrewDiag((12u<<24)|(elapsed>0xffffffu?0xffffffu:elapsed)); }
 
   ws.cleanupClients();
   // StopWatch is owned by loop(), never written from AsyncTCP callbacks.
@@ -752,6 +758,7 @@ void trigger0() {
 }
 
 void trigger1() {
+   recordBrewDiag((14u<<24)|1u);
    updateManualPressure();
 }
 
@@ -766,6 +773,7 @@ void trigger12() {
 }
 
 void trigger13() {
+   recordBrewDiag((14u<<24)|13u);
    if (!isManual) {
      pumpPid.resetState();
      pumpPressureWasValid = false;
@@ -775,5 +783,10 @@ void trigger13() {
 }
 
 void updateManualPressure() {
-   manualPressure = manualPressureTenthsFromNextion(myNex.readNumber("manualPressure"));  
+   const uint32_t started=micros();
+   const uint32_t raw=myNex.readNumber("manualPressure");
+   const uint32_t elapsed=micros()-started;
+   recordBrewDiag((13u<<24)|(elapsed>0xffffffu?0xffffffu:elapsed));
+   manualPressure = manualPressureTenthsFromNextion(raw);
+   recordBrewDiag((15u<<24)|uint32_t(manualPressure));  
 }
