@@ -819,4 +819,78 @@
   document.querySelectorAll("[data-lang]").forEach(b=>b.addEventListener("click",mqttLabels));
   setInterval(()=>{if(currentPage()==="system")mqttRefresh();},5000);
   mqttLabels();if(currentPage()==="system")mqttRefresh();
+  // Firmware update; the password stays in memory only.
+  const otaWords={
+    uk:{title:"Оновлення прошивки",running:"Активний розділ",next:"Розділ оновлення",space:"Доступний розмір",password:"Пароль OTA",file:"Файл прошивки (.bin)",md5:"MD5 файлу",hint:"Лише файл застосунку. Не використовуйте merged.bin або образ LittleFS. Оновлення вимикає нагрівач і помпу.",refresh:"Оновити стан",upload:"Оновити прошивку",confirm:"Перейти в режим обслуговування та оновити прошивку? Вимкніть пролив і пару.",sending:"Передавання",failed:"Помилка оновлення. Режим обслуговування може залишатися активним",reboot:"Запис підтверджено. Очікування перезапуску…",verified:"ESP32 завантажилася з нового розділу.",unknown:"Не вдалося підтвердити перезапуск. Перевірте Serial Monitor.",invalid:"Некоректний файл або розмір",states:{normal:"Готово",rejected:"Відхилено",requested:"Очікування",web_maintenance:"Веб-обслуговування",maintenance:"Arduino OTA",disabled:"Вимкнено",bench:"Стенд"}},
+    en:{title:"Firmware update",running:"Active partition",next:"Update partition",space:"Available space",password:"OTA password",file:"Firmware file (.bin)",md5:"File MD5",hint:"Application binary only. Do not use merged.bin or a LittleFS image. Updating disables the heater and pump.",refresh:"Refresh status",upload:"Update firmware",confirm:"Enter maintenance and update firmware? Release brew and steam switches.",sending:"Uploading",failed:"Update failed. Maintenance may still be active",reboot:"Write confirmed. Waiting for restart…",verified:"ESP32 booted from the new partition.",unknown:"Restart not confirmed. Check Serial Monitor.",invalid:"Invalid file or size",states:{normal:"Ready",rejected:"Rejected",requested:"Pending",web_maintenance:"Web maintenance",maintenance:"Arduino OTA",disabled:"Disabled",bench:"Bench"}}
+  };
+  if($("otaForm")){
+    let otaData=null,otaBusy=false;
+    const ow=()=>otaWords[language];
+    const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+    function otaLabels(){
+      document.querySelectorAll("[data-ota]").forEach(n=>n.textContent=ow()[n.dataset.ota]);
+      $("otaState").textContent=otaData?(ow().states[otaData.state]||otaData.state):"—";
+      $("otaUpload").disabled=otaBusy||!otaData||!otaData.ready||!["normal","rejected","web_maintenance"].includes(otaData.state);
+      $("otaRefresh").disabled=otaBusy;
+      for(const id of ["otaPassword","otaFile","otaMd5"])$(id).disabled=otaBusy;
+    }
+    async function otaRead(){
+      const r=await fetch("/api/system/ota",{cache:"no-store",signal:AbortSignal.timeout(5000)});
+      if(!r.ok)throw Error("HTTP "+r.status);
+      return r.json();
+    }
+    async function otaRefresh(){
+      if(otaBusy)return;
+      try{otaData=await otaRead();$("otaRunning").textContent=otaData.running;$("otaNext").textContent=otaData.next;$("otaSpace").textContent=formatStorageBytes(otaData.nextBytes);}
+      catch(e){otaData=null;for(const id of ["otaRunning","otaNext","otaSpace"])$(id).textContent="—";}
+      otaLabels();
+    }
+    $("otaRefresh").addEventListener("click",otaRefresh);
+    $("otaForm").addEventListener("submit",async e=>{
+      e.preventDefault();
+      if(otaBusy||!otaData)return;
+      const file=$("otaFile").files[0],md5=$("otaMd5").value.trim().toLowerCase();
+      if(!file||!file.name.toLowerCase().endsWith(".bin")||file.size<1024||file.size>otaData.nextBytes||!/^[0-9a-f]{32}$/.test(md5)){ $("otaResult").textContent=ow().invalid;return; }
+      if(!confirm(ow().confirm))return;
+      const bytes=new TextEncoder().encode("ota:"+$("otaPassword").value);
+      const auth="Basic "+btoa(String.fromCharCode(...bytes));
+      $("otaPassword").value="";
+      const post=async(path,body)=>{
+        const r=await fetch("/api/system/ota/"+path,{method:"POST",headers:{Authorization:auth},body,cache:"no-store",signal:AbortSignal.timeout(20000)});
+        if(!r.ok)throw Error("HTTP "+r.status+" "+await r.text());
+        return r.text();
+      };
+      otaBusy=true;otaLabels();$("otaProgress").value=0;
+      let began=false,finishing=false;
+      try{
+        const initial=await otaRead(),old=initial.running;
+        if(initial.state!=="web_maintenance"){
+          await post("maintenance?web=1");
+          let ready=false;
+          for(let i=0;i<20;i++){await sleep(250);const d=await otaRead();if(d.state==="web_maintenance"){ready=true;break;}if(d.state==="rejected")throw Error(ow().states.rejected);}
+          if(!ready)throw Error("Maintenance timeout");
+        }
+        await post("begin?size="+file.size+"&md5="+md5);began=true;
+        for(let offset=0;offset<file.size;){
+          const data=new Uint8Array(await file.slice(offset,offset+1024).arrayBuffer());
+          const hex=Array.from(data,b=>b.toString(16).padStart(2,"0")).join("");
+          const count=Number(await post("chunk",new URLSearchParams({offset:String(offset),hex})));
+          if(count!==offset+data.length)throw Error("Invalid acknowledgement");
+          offset=count;const percent=Math.floor(100*offset/file.size);$("otaProgress").value=percent;$("otaResult").textContent=ow().sending+" "+percent+"%";
+        }
+        finishing=true;await post("finish");began=false;
+        $("otaResult").textContent=ow().reboot;
+        let verified=false;
+        for(let i=0;i<30;i++){await sleep(1500);try{const d=await otaRead();if(d.running!==old&&d.state==="normal"){verified=true;break;}}catch(_){}}
+        $("otaResult").textContent=verified?ow().verified:ow().unknown;
+      }catch(e){
+        if(began&&!finishing)try{await post("abort");}catch(_){}
+        $("otaResult").textContent=ow().failed+" ("+e.message+")";
+      }finally{otaBusy=false;await otaRefresh();}
+    });
+    document.querySelectorAll("[data-lang]").forEach(b=>b.addEventListener("click",otaLabels));
+    window.addEventListener("hashchange",()=>{if(currentPage()==="system")otaRefresh();});
+    otaLabels();if(currentPage()==="system")otaRefresh();
+  }
 })();
