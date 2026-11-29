@@ -286,6 +286,47 @@ void initWebFiles() {
 }
 
 void initWebServerControllers() {
+  server.on("/api/system/ota", HTTP_GET, [](AsyncWebServerRequest *request) {
+    const esp_partition_t* running = esp_ota_get_running_partition();
+    const esp_partition_t* next = esp_ota_get_next_update_partition(nullptr);
+    const char* state = "disabled";
+#ifdef GAGGUINO_OTA_BENCH
+    state = "bench";
+#elif defined(GAGGUINO_OTA_MAINTENANCE)
+    const OtaMode mode = otaMode.load();
+    state = mode == OtaMode::MAINTENANCE ? "maintenance" :
+      mode == OtaMode::REQUESTED ? "requested" :
+      otaRequestRejected.load() ? "rejected" : "normal";
+#endif
+    String json = String("{\"state\":\"") + state + "\",\"ready\":" +
+      (otaPartitionsReady ? "true" : "false") + ",\"running\":\"" +
+      (running ? running->label : "") + "\",\"next\":\"" +
+      (next ? next->label : "") + "\",\"nextBytes\":" +
+      String(next ? next->size : 0) + ",\"sketchBytes\":" +
+      String(ESP.getSketchSize()) + "}";
+    auto* response = request->beginResponse(200, "application/json", json);
+    response->addHeader("Cache-Control", "no-store");
+    request->send(response);
+  });
+#ifdef GAGGUINO_OTA_MAINTENANCE
+  server.on("/api/system/ota/maintenance", HTTP_POST, [](AsyncWebServerRequest *request) {
+    if (!request->authenticate("ota", GAGGUINO_OTA_PASSWORD)) {
+      request->requestAuthentication();
+      return;
+    }
+    if (!otaPartitionsReady) {
+      request->send(409, "text/plain", "OTA partitions unavailable");
+      return;
+    }
+    OtaMode expected = OtaMode::NORMAL;
+    if (!otaMode.compare_exchange_strong(expected, OtaMode::REQUESTED)) {
+      request->send(409, "text/plain", "Maintenance already requested or active");
+      return;
+    }
+    otaRequestRejected.store(false);
+    request->send(202, "text/plain", "Requested; poll /api/system/ota");
+  });
+#endif
   if (darkWebFilesReady) {
     server.serveStatic("/css/", LittleFS, "/css/");
     server.serveStatic("/js/", LittleFS, "/js/");
