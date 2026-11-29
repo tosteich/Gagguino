@@ -27,22 +27,6 @@ void setup(void) {
 #endif
   otaPartitionsReady = firmwareOtaPartitionsReady();                
 
-  Timer wifiTimer(500);
-  WiFi.begin(ssid, password);
-  Serial.println("Connecting to WiFi");
-
-  for (int i = 0; i < 10 && WiFi.status() != WL_CONNECTED; i++) {
-    delay(500);
-    Serial.print(".");
-  }
-
-  Serial.println();
-  Serial.println(WiFi.localIP());
-
-  // Start asynchronous SNTP sync; never wait for networking in setup().
-  // Shot metadata stores UTC, while the browser handles Europe/Kyiv DST.
-  configTime(0, 0, "pool.ntp.org", "time.google.com");
-
   initWebFiles();
   shotArchive.begin();
   thermalTraceMutex = xSemaphoreCreateMutex();
@@ -72,6 +56,7 @@ void setup(void) {
   setupBenchLmtSimulation();
 #endif
   initDeclineMatrix();
+  wifiManagerBegin();
   haBegin();
 
   for(uint8_t i = 0; i < sizeof(settings)/sizeof(setting); ++i) {
