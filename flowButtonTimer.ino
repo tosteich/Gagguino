@@ -36,13 +36,14 @@ void checkMachineButtonStatus() {
     }
     edges=0;maxHigh=0;windowStart=now;
   }
+  const uint32_t transitionStarted=micros();
   if (flowButtonIsPressed) {
     if (!stopWatch.getIsFlow()) {
       // A new shot must not reuse accumulated PID state from a previous shot.
       pumpPid.resetState();
       setBooleans(true, true);
       pumpPid.setSetPoint(settings[PREINFUSE_PRESSURE].value);
-      stopWatch.run(ws, myNex);
+      runTimedStopWatch();
     }
   } else {
     if (stopWatch.getIsFlow()) {
@@ -50,8 +51,12 @@ void checkMachineButtonStatus() {
       pumpPid.resetState();
       setBooleans(false, true);
       isManual=false;
-      stopWatch.run(ws, myNex);
+      runTimedStopWatch();
     }
+  }
+  if(transition){
+    const uint32_t elapsed=micros()-transitionStarted;
+    recordBrewDiag((22u<<24)|(elapsed>0xffffffu?0xffffffu:elapsed));
   }
 }
 
