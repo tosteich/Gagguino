@@ -13,21 +13,33 @@ inline bool firmwareOtaPartitionsReady() {
     next->size >= ESP.getSketchSize();
 }
 
-#ifdef GAGGUINO_OTA_BENCH
+#if defined(GAGGUINO_OTA_BENCH) || defined(GAGGUINO_OTA_MAINTENANCE)
 #include <ArduinoOTA.h>
+#include <atomic>
+#if defined(GAGGUINO_OTA_BENCH) && defined(GAGGUINO_OTA_MAINTENANCE)
+#error "Select only one OTA mode"
+#endif
+#if defined(GAGGUINO_OTA_MAINTENANCE) && (defined(GAGGUINO_USB_WEB_UPDATE) || defined(GAGGUINO_SHOT_ARCHIVE_TEST) || defined(GAGGUINO_LMT_BENCH_TEST))
+#error "Maintenance OTA cannot be combined with other bench modes"
+#endif
+#ifdef GAGGUINO_OTA_MAINTENANCE
+enum class OtaMode : uint8_t { NORMAL, REQUESTED, MAINTENANCE };
+static std::atomic<OtaMode> otaMode{OtaMode::NORMAL};
+static std::atomic<bool> otaRequestRejected{false};
+#endif
 #include <WiFi.h>
 #include "FirmwareOtaLocal.h"
 #ifndef GAGGUINO_OTA_PASSWORD
 #error "Define GAGGUINO_OTA_PASSWORD in local FirmwareOtaLocal.h"
 #endif
 static_assert(sizeof(GAGGUINO_OTA_PASSWORD) >= 9, "Use a unique OTA password of at least 8 characters");
-static bool benchOtaStarted = false;
-inline void firmwareOtaBenchPoll(bool partitionsReady) {
+static bool firmwareOtaStarted = false;
+inline void firmwareOtaPoll(bool partitionsReady) {
   if (!partitionsReady || WiFi.status() != WL_CONNECTED) {
-    if (benchOtaStarted) { ArduinoOTA.end(); benchOtaStarted = false; }
+    if (firmwareOtaStarted) { ArduinoOTA.end(); firmwareOtaStarted = false; }
     return;
   }
-  if (!benchOtaStarted) {
+  if (!firmwareOtaStarted) {
     ArduinoOTA.setPassword(GAGGUINO_OTA_PASSWORD);
     ArduinoOTA.onStart([]() {
       if (ArduinoOTA.getCommand() != U_FLASH) {
@@ -41,7 +53,7 @@ inline void firmwareOtaBenchPoll(bool partitionsReady) {
       Serial.printf("OTA: error %u; outputs remain inhibited\n", (unsigned)error);
     });
     ArduinoOTA.begin();
-    benchOtaStarted = true;
+    firmwareOtaStarted = true;
   }
   ArduinoOTA.handle();
 }
