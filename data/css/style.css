@@ -542,3 +542,30 @@ footer{padding-top:14px;border-top:1px solid #2a3645}
 .mqtt-actions #mqttResult{margin:0;font-size:12px;overflow-wrap:anywhere}
 @media(max-width:550px){.mqtt-fields{grid-template-columns:minmax(0,1fr);gap:10px}.mqtt-heading{align-items:flex-start}.mqtt-heading h2{font-size:16px}.mqtt-actions .btn{flex:1}.mqtt-actions #mqttResult{flex-basis:100%}}
 @media(prefers-reduced-motion:reduce){.mqtt-card #mqttEnabled::after{transition:none}}
+
+/* Firmware and web asset maintenance cards */
+.update-card .mqtt-heading{margin-bottom:18px}
+.update-card form{display:grid;gap:14px;margin:0}
+.update-card .mqtt-fields{gap:14px 18px}
+.update-card .mqtt-fields>div{min-width:0}
+.update-card .hint{margin:0;line-height:1.55}
+.update-partitions{border:1px solid var(--border);border-radius:12px;padding:5px 14px;margin-bottom:18px;background:var(--panel2)}
+.update-partitions .storage-stat{padding:9px 0}
+.update-partitions .storage-stat:last-child{border-bottom:0}
+.update-partitions strong{font-variant-numeric:tabular-nums}
+.update-card input[type=file]{font-size:13px;padding:7px 9px;min-height:44px;color:var(--muted);overflow:hidden}
+.update-card input[type=file]::file-selector-button{border:1px solid var(--border);border-radius:6px;background:#2a3849;color:var(--text);font:inherit;font-weight:600;padding:6px 10px;margin-right:9px;cursor:pointer}
+.update-card input[type=file]::file-selector-button:hover{background:#35465b}
+.update-card input[type=password]{min-height:44px}
+.update-card .update-progress{display:block;appearance:none;-webkit-appearance:none;width:100%;height:8px;border:0;border-radius:8px;overflow:hidden;background:#354253}
+.update-progress::-webkit-progress-bar{background:#354253;border-radius:8px}
+.update-progress::-webkit-progress-value{background:var(--coffee);border-radius:8px}
+.update-progress::-moz-progress-bar{background:var(--coffee);border-radius:8px}
+.update-card .mqtt-actions{gap:10px;margin:0;align-items:center}
+.update-card .mqtt-actions .btn{font-size:14px;min-height:42px}
+.update-rollback{border-top:1px solid var(--border);padding-top:16px;display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.update-rollback .btn{flex:none}
+.update-rollback .hint{flex:1;min-width:180px}
+.update-card p[role=status]{font-size:13px;margin:0;overflow-wrap:anywhere}
+.update-card p[role=status]:empty{display:none}
+@media(max-width:550px){.update-card .mqtt-heading{margin-bottom:14px}.update-card form{gap:12px}.update-card .mqtt-actions .btn{flex:1 1 140px}.update-rollback{align-items:stretch;gap:10px}.update-rollback .btn,.update-rollback .hint{flex:1 1 100%;min-width:0}.update-card input[type=file]{width:100%}}
