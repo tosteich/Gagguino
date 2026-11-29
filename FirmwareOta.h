@@ -23,9 +23,31 @@ inline bool firmwareOtaPartitionsReady() {
 #error "Maintenance OTA cannot be combined with other bench modes"
 #endif
 #ifdef GAGGUINO_OTA_MAINTENANCE
-enum class OtaMode : uint8_t { NORMAL, REQUESTED, MAINTENANCE };
+enum class OtaMode : uint8_t { NORMAL, REQUESTED, MAINTENANCE, WEB_REQUESTED, WEB_MAINTENANCE };
 static std::atomic<OtaMode> otaMode{OtaMode::NORMAL};
 static std::atomic<bool> otaRequestRejected{false};
+static std::atomic<bool> webOtaReboot{false};
+static std::atomic<uint32_t> webOtaRebootAt{0};
+static std::atomic_flag webOtaLock = ATOMIC_FLAG_INIT;
+struct WebOtaGuard {
+  bool locked = !webOtaLock.test_and_set();
+  ~WebOtaGuard() { if (locked) webOtaLock.clear(); }
+};
+static size_t webOtaSize = 0, webOtaWritten = 0;
+static uint32_t webOtaLast = 0;
+inline void webOtaAbort() {
+  Update.abort();
+  webOtaSize = webOtaWritten = 0;
+}
+inline void webOtaPoll() {
+  if (webOtaReboot.load() && (int32_t)(millis()-webOtaRebootAt.load()) >= 0) {
+    ESP.restart();
+    return;
+  }
+  WebOtaGuard guard;
+  if (guard.locked && webOtaSize && !webOtaReboot.load() &&
+      (uint32_t)(millis()-webOtaLast)>30000) webOtaAbort();
+}
 #endif
 #include <WiFi.h>
 #include "FirmwareOtaLocal.h"
