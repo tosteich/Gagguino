@@ -295,7 +295,8 @@ void initWebServerControllers() {
 #elif defined(GAGGUINO_OTA_MAINTENANCE)
     const OtaMode mode = otaMode.load();
     state = mode == OtaMode::MAINTENANCE ? "maintenance" :
-      mode == OtaMode::REQUESTED ? "requested" :
+      mode == OtaMode::WEB_MAINTENANCE ? "web_maintenance" :
+      (mode == OtaMode::REQUESTED || mode == OtaMode::WEB_REQUESTED) ? "requested" :
       otaRequestRejected.load() ? "rejected" : "normal";
 #endif
     String json = String("{\"state\":\"") + state + "\",\"ready\":" +
@@ -319,11 +320,67 @@ void initWebServerControllers() {
       return;
     }
     OtaMode expected = OtaMode::NORMAL;
-    if (!otaMode.compare_exchange_strong(expected, OtaMode::REQUESTED)) {
+    const OtaMode desired = request->hasParam("web") ? OtaMode::WEB_REQUESTED : OtaMode::REQUESTED;
+    if (!otaMode.compare_exchange_strong(expected, desired)) {
       request->send(409, "text/plain", "Maintenance already requested or active");
       return;
     }
     request->send(202, "text/plain", "Requested; poll /api/system/ota");
+  });
+  // Bounded sequential chunks; each request is authenticated and checked.
+  server.on("/api/system/ota/begin", HTTP_POST, [](AsyncWebServerRequest *r) {
+    if (!r->authenticate("ota", GAGGUINO_OTA_PASSWORD)) { r->requestAuthentication(); return; }
+    WebOtaGuard guard;
+    if (!guard.locked || otaMode.load()!=OtaMode::WEB_MAINTENANCE || webOtaReboot.load() || webOtaSize) {
+      r->send(409,"text/plain","Not ready or busy"); return;
+    }
+    if (!r->hasParam("size") || !r->hasParam("md5")) { r->send(400,"text/plain","Missing size or MD5"); return; }
+    String raw=r->getParam("size")->value(), md5=r->getParam("md5")->value();
+    if (!raw.length() || raw.length()>8 || md5.length()!=32) { r->send(400,"text/plain","Invalid metadata"); return; }
+    for (size_t i=0;i<raw.length();++i) if (raw[i]<'0'||raw[i]>'9') { r->send(400,"text/plain","Invalid size"); return; }
+    for (size_t i=0;i<md5.length();++i) if (!isxdigit((unsigned char)md5[i])) { r->send(400,"text/plain","Invalid MD5"); return; }
+    size_t size=raw.toInt();
+    const esp_partition_t* next=esp_ota_get_next_update_partition(nullptr);
+    if (!next || size<1024 || size>next->size || !Update.begin(size,U_FLASH) || !Update.setMD5(md5.c_str())) {
+      webOtaAbort(); r->send(400,"text/plain","Cannot begin firmware update"); return;
+    }
+    webOtaSize=size; webOtaWritten=0; webOtaLast=millis();
+    r->send(200,"text/plain","Ready");
+  });
+  server.on("/api/system/ota/chunk", HTTP_POST, [](AsyncWebServerRequest *r) {
+    if (!r->authenticate("ota", GAGGUINO_OTA_PASSWORD)) { r->requestAuthentication(); return; }
+    WebOtaGuard guard;
+    if (!guard.locked || otaMode.load()!=OtaMode::WEB_MAINTENANCE || !webOtaSize || webOtaReboot.load()) { r->send(409,"text/plain","Not ready"); return; }
+    if (!r->hasParam("offset",true) || !r->hasParam("hex",true)) { r->send(400,"text/plain","Missing chunk"); return; }
+    String offset=r->getParam("offset",true)->value(), hex=r->getParam("hex",true)->value();
+    if (!offset.length() || offset.length()>8) { r->send(400,"text/plain","Invalid offset"); return; }
+    for (size_t i=0;i<offset.length();++i) if(offset[i]<'0'||offset[i]>'9') { r->send(400,"text/plain","Invalid offset"); return; }
+    size_t n=hex.length()/2;
+    if ((size_t)offset.toInt()!=webOtaWritten || !n || n>1024 || hex.length()!=n*2 || n>webOtaSize-webOtaWritten) { r->send(400,"text/plain","Invalid chunk"); return; }
+    uint8_t buf[1024];
+    for(size_t i=0;i<n;++i) {
+      char a=hex[2*i], b=hex[2*i+1];
+      if(!isxdigit((unsigned char)a)||!isxdigit((unsigned char)b)) { r->send(400,"text/plain","Invalid hex"); return; }
+      char pair[3]={a,b,0}; buf[i]=(uint8_t)strtoul(pair,nullptr,16);
+    }
+    if (Update.write(buf,n)!=n) { webOtaAbort(); r->send(500,"text/plain","Flash write failed"); return; }
+    webOtaWritten+=n; webOtaLast=millis();
+    r->send(200,"text/plain",String(webOtaWritten));
+  });
+  server.on("/api/system/ota/finish", HTTP_POST, [](AsyncWebServerRequest *r) {
+    if (!r->authenticate("ota", GAGGUINO_OTA_PASSWORD)) { r->requestAuthentication(); return; }
+    WebOtaGuard guard;
+    if (!guard.locked || otaMode.load()!=OtaMode::WEB_MAINTENANCE || !webOtaSize || webOtaReboot.load()) { r->send(409,"text/plain","Not ready"); return; }
+    if (webOtaWritten!=webOtaSize || !Update.end()) { webOtaAbort(); r->send(400,"text/plain","Incomplete or invalid image"); return; }
+    webOtaSize=webOtaWritten=0;
+    r->send(200,"text/plain","OK");
+    webOtaRebootAt.store(millis()+1500); webOtaReboot.store(true);
+  });
+  server.on("/api/system/ota/abort", HTTP_POST, [](AsyncWebServerRequest *r) {
+    if (!r->authenticate("ota", GAGGUINO_OTA_PASSWORD)) { r->requestAuthentication(); return; }
+    WebOtaGuard guard;
+    if (!guard.locked || otaMode.load()!=OtaMode::WEB_MAINTENANCE || webOtaReboot.load()) { r->send(409,"text/plain","Not ready"); return; }
+    webOtaAbort(); r->send(200,"text/plain","Aborted");
   });
 #endif
   if (darkWebFilesReady) {
