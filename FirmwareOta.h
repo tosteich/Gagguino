@@ -27,6 +27,8 @@ enum class OtaMode : uint8_t { NORMAL, REQUESTED, MAINTENANCE, WEB_REQUESTED, WE
 static std::atomic<OtaMode> otaMode{OtaMode::NORMAL};
 static std::atomic<bool> otaRequestRejected{false};
 static std::atomic<bool> manualExitRejected{false};
+// Bit mask: 1 brew switch, 2 steam switch, 4 latched boiler overtemperature.
+static std::atomic<uint8_t> manualRejectReason{0};
 static std::atomic<bool> manualMonitoring{false};
 static std::atomic<int> rollbackError{0};
 // 0 idle, 1 exit queued, 2 exit rejected, 3 Arduino OTA transfer active.
