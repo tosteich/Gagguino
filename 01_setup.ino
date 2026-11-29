@@ -19,7 +19,13 @@ void setup(void) {
   getPreferenses();
   updateBoilerPidSettings();   
   updatePumpPidSettings();   
-  setupPump();                
+  setupPump();
+#ifdef GAGGUINO_OTA_BENCH
+  updatePumpGateEnabled(false);
+  pumpPower = 0;
+  boiler.setHeatPower(0);
+#endif
+  otaPartitionsReady = firmwareOtaPartitionsReady();                
 
   Timer wifiTimer(500);
   WiFi.begin(ssid, password);
