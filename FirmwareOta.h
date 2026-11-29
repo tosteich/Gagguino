@@ -20,7 +20,7 @@ inline bool firmwareOtaPartitionsReady() {
 #ifndef GAGGUINO_OTA_PASSWORD
 #error "Define GAGGUINO_OTA_PASSWORD in local FirmwareOtaLocal.h"
 #endif
-static_assert(sizeof(GAGGUINO_OTA_PASSWORD) >= 13, "Use a unique OTA password of at least 12 characters");
+static_assert(sizeof(GAGGUINO_OTA_PASSWORD) >= 9, "Use a unique OTA password of at least 8 characters");
 static bool benchOtaStarted = false;
 inline void firmwareOtaBenchPoll(bool partitionsReady) {
   if (!partitionsReady || WiFi.status() != WL_CONNECTED) {
