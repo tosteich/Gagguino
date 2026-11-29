@@ -18,6 +18,8 @@ Credentials saved{};
 QueueHandle_t commands=nullptr;
 std::atomic<bool> apActive{false}, busy{false}, workerReady{false};
 std::atomic_flag networkLock=ATOMIC_FLAG_INIT;
+std::atomic<uint32_t> connectedEvents{0}, ipEvents{0};
+std::atomic<bool> stationAssociated{false}, stationHasIp{false};
 std::atomic<unsigned> scanState{0}; // idle, queued/running, complete, failed
 SemaphoreHandle_t scanMutex=nullptr;
 String scanJson="[]";
@@ -110,6 +112,28 @@ void connect(const Credentials& c){
   if(valid(c))WiFi.begin(c.ssid,c.password);
 }
 void networkWorker(void*){
+  WiFi.onEvent([](WiFiEvent_t event){
+    switch(event){
+      case ARDUINO_EVENT_WIFI_STA_CONNECTED:
+        stationHasIp.store(false);
+        connectedEvents.fetch_add(1);
+        stationAssociated.store(true);
+        break;
+      case ARDUINO_EVENT_WIFI_STA_GOT_IP:
+        ipEvents.fetch_add(1);
+        stationHasIp.store(true);
+        break;
+      case ARDUINO_EVENT_WIFI_STA_DISCONNECTED:
+      case ARDUINO_EVENT_WIFI_STA_STOP:
+        stationHasIp.store(false);
+        stationAssociated.store(false);
+        break;
+      case ARDUINO_EVENT_WIFI_STA_LOST_IP:
+        stationHasIp.store(false);
+        break;
+      default: break;
+    }
+  });
   WiFi.persistent(false);
   WiFi.mode(WIFI_STA);
   WiFi.setAutoReconnect(false);
@@ -119,6 +143,8 @@ void networkWorker(void*){
   uint32_t candidateQueuedAt=0;
   bool candidatePending=false;
   bool wasConnected=false,testing=false,grace=false,scanning=false;
+  bool waitingDisconnect=false;
+  uint32_t connectBaseline=0,ipBaseline=0;
   Credentials candidate{};
   for(;;){
     uint32_t now=millis();
@@ -144,24 +170,40 @@ void networkWorker(void*){
     if(candidatePending && uint32_t(now-candidateQueuedAt)>=1500){
       candidatePending=false;
       if(!apActive.load() && !startAP()){
+        memset(&candidate,0,sizeof(candidate));
         result.store(3);busy.store(false);
       }else{
         testing=true;grace=false;result.store(1);
-        connect(candidate);lastAttempt=millis();wasConnected=false;
+        waitingDisconnect=true;
+        WiFi.disconnect(false,false);
+        lastAttempt=millis();wasConnected=false;
       }
     }
     bool connected=WiFi.status()==WL_CONNECTED;
     if(testing){
-      if(connected && WiFi.SSID()==candidate.ssid && WiFi.localIP()!=IPAddress(0,0,0,0)){
+      // Wait for the old association to disappear before capturing event baselines.
+      // A cached WL_CONNECTED/SSID/IP cannot by itself validate a changed password.
+      if(waitingDisconnect && !connected && !stationAssociated.load() &&
+         !stationHasIp.load() && uint32_t(millis()-lastAttempt)>=500){
+        connectBaseline=connectedEvents.load();
+        ipBaseline=ipEvents.load();
+        waitingDisconnect=false;
+        WiFi.begin(candidate.ssid,candidate.password);
+        lastAttempt=millis();
+      }
+      if(!waitingDisconnect && connected && stationAssociated.load() &&
+         stationHasIp.load() && connectedEvents.load()!=connectBaseline &&
+         ipEvents.load()!=ipBaseline && WiFi.SSID()==candidate.ssid &&
+         WiFi.localIP()!=IPAddress(0,0,0,0)){
         if(persist(candidate)){
           saved=candidate;result.store(2);grace=true;completedAt=now;
         }else{
           result.store(4);grace=true;completedAt=now;connect(saved);connected=false;lastAttempt=millis();
         }
-        testing=false;busy.store(false);
+        testing=false;waitingDisconnect=false;busy.store(false);
         memset(&candidate,0,sizeof(candidate));
-      }else if(uint32_t(now-lastAttempt)>=30000){
-        result.store(3);grace=true;completedAt=now;testing=false;busy.store(false);
+      }else if(uint32_t(millis()-lastAttempt)>=(waitingDisconnect?5000UL:30000UL)){
+        result.store(3);grace=true;completedAt=now;testing=false;waitingDisconnect=false;busy.store(false);
         memset(&candidate,0,sizeof(candidate));
         connect(saved);connected=false;lastAttempt=millis();offlineSince=lastAttempt;
       }
@@ -232,6 +274,8 @@ void wifiManagerBegin(){
   scanMutex=xSemaphoreCreateMutex();
   commands=xQueueCreate(1,sizeof(Credentials));
   if(!commands || !scanMutex || xTaskCreatePinnedToCore(networkWorker,"gagguino-wifi",6144,nullptr,1,nullptr,0)!=pdPASS){
+    if(commands){vQueueDelete(commands);commands=nullptr;}
+    if(scanMutex){vSemaphoreDelete(scanMutex);scanMutex=nullptr;}
     Serial.println("WiFi: worker unavailable; local control remains available");
     return;
   }
