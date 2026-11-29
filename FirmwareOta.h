@@ -33,11 +33,13 @@ struct WebOtaGuard {
   bool locked = !webOtaLock.test_and_set();
   ~WebOtaGuard() { if (locked) webOtaLock.clear(); }
 };
+static const void* webOtaOwner=nullptr;
 static size_t webOtaSize = 0, webOtaWritten = 0;
 static std::atomic<uint32_t> webOtaLast{0};
 static std::atomic<bool> webOtaActive{false};
 inline void webOtaAbort() {
   Update.abort();
+  webOtaOwner=nullptr;
   webOtaActive.store(false);
   webOtaSize = webOtaWritten = 0;
 }
