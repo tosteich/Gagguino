@@ -65,7 +65,7 @@ float currentPressure = 0;
 float lastSentPressure = 0;
 int heatPower;
 void setPumpPulsesEnabled(bool enabled); // Implemented in pump.ino.
-volatile int pumpPower = 100;    
+volatile int pumpPower = 0;    
 long resetTime = 0;
 long currTimeInSec = 0;
 // Default matches the Nextion mode initialized in setup().
@@ -171,7 +171,11 @@ bool boilerPidSensorWasFresh = false;
 bool pumpPressureWasValid = false;
 // Loop-owned gate state: avoid entering a FreeRTOS critical section on every
 // 30-40 us loop iteration if the requested inhibit state has not changed.
-bool pumpGateEnabledInLoop = true;
+bool pumpGateEnabledInLoop = false;
+// Require both switches released continuously before first normal control.
+std::atomic<bool> startupInterlock{true};
+static bool startupReleaseTiming=false;
+static uint32_t startupReleaseSince=0;
 void updatePumpGateEnabled(bool enabled) {
   if (pumpGateEnabledInLoop == enabled) return;
   setPumpPulsesEnabled(enabled);
@@ -322,6 +326,39 @@ void loop() {
     return;
   }
 #endif
+  if (startupInterlock.load()) {
+    updatePumpGateEnabled(false);
+    pumpPower=0; heatPower=0; boiler.setHeatPower(0);
+    pendingWebReboot.store(false);
+    const uint32_t now=millis();
+    if (digitalRead(BUTTON_PIN)==LOW || digitalRead(STEAM_BUTTON_PIN)==LOW) {
+      startupReleaseTiming=false;
+    } else if (!startupReleaseTiming) {
+      startupReleaseTiming=true;
+      startupReleaseSince=now;
+    } else if ((uint32_t)(now-startupReleaseSince)>=150) {
+      startupInterlock.store(false);
+      Serial.println("Startup interlock: switches released; normal control enabled");
+    }
+    if(startupInterlock.load()) {
+      ws.cleanupClients();
+      stopWatch.setWsClients((byte)min(wsClients.load(),255u));
+      checkThermoPulsesCounter();
+      sensorsReadyThisLoop=sensorsTimer.ready();
+      if(sensorsReadyThisLoop){
+        currentTemperature=thermoLmt.getTemperature();
+        currentPressure=manometer.getPressure();
+        publishedCurrentTemperature.store(currentTemperature);
+        publishedCurrentPressure.store(currentPressure);
+      }
+      haPublishSnapshot(temperatureGuard.fresh(millis()) && currentTemperature>0 && currentTemperature<145 ? currentTemperature:NAN,
+                        manometer.isValid()?currentPressure:NAN,boilerPid.getSetPoint(),NAN,
+                        0,0,0,false,false,isBrewEnabled);
+      updateUi();
+      delay(2);
+      return;
+    }
+  }
   const uint32_t loopStartedUs = micros();
   const uint32_t loopStartedMs = millis();
   loopTimingStats.begin(loopStartedUs, loopStartedMs);
