@@ -850,8 +850,8 @@
   refreshFilePickers();
   // Firmware update; the password stays in memory only.
   const otaWords={
-    uk:{exitMaintenance:"Вийти та перезапустити",exitConfirm:"Вимкніть пролив і пару. Перезапустити ESP32 та повернутися до роботи? Нагрівання може відновитися.",exitDone:"ESP32 перезапущено. Режим обслуговування вимкнено.",exitFailed:"Перезапуск не підтверджено",exitRejected:"Перезапуск відхилено. Перевірте перемикачі проливу та пари.",maintenance:"Увімкнути режим обслуговування",maintenanceHint:"Для Arduino OTA. Нагрівач і помпа вимкнені до перезапуску.",maintenanceConfirm:"Вимкніть пролив і пару. Увімкнути режим обслуговування для Arduino OTA? Для повернення до роботи потрібен перезапуск.",maintenanceActive:"Режим обслуговування активний. Можна завантажувати прошивку через Arduino IDE.",maintenanceFailed:"Не вдалося підтвердити режим обслуговування",rollback:"Відкотити прошивку",rollbackHint:"Попередній розділ може містити несумісну прошивку. Веб-файли та налаштування не відкочуються.",rollbackConfirm:"Вимкніть пролив і пару. Завантажити попередню прошивку? Веб-файли та налаштування залишаться поточними.",rollbackFailed:"Відкат не підтверджено",title:"Оновлення прошивки",running:"Активний розділ",next:"Розділ оновлення",space:"Доступний розмір",password:"Пароль OTA",file:"Файл прошивки (.bin)",md5:"MD5 файлу",hint:"Лише файл застосунку. Не використовуйте merged.bin або образ LittleFS. Оновлення вимикає нагрівач і помпу.",refresh:"Оновити стан",upload:"Оновити прошивку",confirm:"Перейти в режим обслуговування та оновити прошивку? Вимкніть пролив і пару.",sending:"Передавання",failed:"Помилка оновлення. Режим обслуговування може залишатися активним",reboot:"Запис підтверджено. Очікування перезапуску…",verified:"ESP32 завантажилася з нового розділу.",unknown:"Не вдалося підтвердити перезапуск. Перевірте Serial Monitor.",invalid:"Некоректний файл або розмір",states:{normal:"Готово",rejected:"Відхилено",requested:"Очікування",web_maintenance:"Веб-обслуговування",maintenance:"Arduino OTA",asset_maintenance:"Обслуговування веб-файлів",rollback_maintenance:"Відкат прошивки",disabled:"Вимкнено",bench:"Стенд"}},
-    en:{exitMaintenance:"Exit and restart",exitConfirm:"Release brew and steam switches. Restart ESP32 and resume normal operation? Heating may resume.",exitDone:"ESP32 restarted. Maintenance mode is off.",exitFailed:"Restart not confirmed",exitRejected:"Restart refused. Check brew and steam switches.",maintenance:"Enter maintenance mode",maintenanceHint:"For Arduino OTA. Heater and pump remain disabled until restart.",maintenanceConfirm:"Release brew and steam switches. Enter maintenance for Arduino OTA? A restart is required to resume operation.",maintenanceActive:"Maintenance mode active. Firmware can be uploaded from Arduino IDE.",maintenanceFailed:"Maintenance mode not confirmed",rollback:"Rollback firmware",rollbackHint:"The other partition may contain incompatible firmware. Web assets and settings are not rolled back.",rollbackConfirm:"Release brew and steam switches. Boot the previous firmware? Web assets and settings remain unchanged.",rollbackFailed:"Rollback not confirmed",title:"Firmware update",running:"Active partition",next:"Update partition",space:"Available space",password:"OTA password",file:"Firmware file (.bin)",md5:"File MD5",hint:"Application binary only. Do not use merged.bin or a LittleFS image. Updating disables the heater and pump.",refresh:"Refresh status",upload:"Update firmware",confirm:"Enter maintenance and update firmware? Release brew and steam switches.",sending:"Uploading",failed:"Update failed. Maintenance may still be active",reboot:"Write confirmed. Waiting for restart…",verified:"ESP32 booted from the new partition.",unknown:"Restart not confirmed. Check Serial Monitor.",invalid:"Invalid file or size",states:{normal:"Ready",rejected:"Rejected",requested:"Pending",web_maintenance:"Web maintenance",maintenance:"Arduino OTA",asset_maintenance:"Web asset maintenance",rollback_maintenance:"Firmware rollback",disabled:"Disabled",bench:"Bench"}}
+    uk:{manualTitle:"Режим обслуговування",manualHint:"Нагрівач і помпа вимкнені в ручному режимі, моніторинг продовжує працювати.",manualOn:"Увімкнути режим",manualOff:"Вийти з режиму",manualActive:"Активний",manualInactive:"Вимкнено",manualEnterConfirm:"Вимкнути нагрівач і помпу?",manualExitConfirm:"Вимкніть пролив і пару. Відновити керування нагрівачем і помпою?",manualRejected:"Запит відхилено. Перевірте датчики та перемикачі.",exitMaintenance:"Вийти та перезапустити",exitConfirm:"Вимкніть пролив і пару. Перезапустити ESP32 та повернутися до роботи? Нагрівання може відновитися.",exitDone:"ESP32 перезапущено. Режим обслуговування вимкнено.",exitFailed:"Перезапуск не підтверджено",exitRejected:"Перезапуск відхилено. Перевірте перемикачі проливу та пари.",maintenance:"Увімкнути Arduino OTA",maintenanceHint:"Для Arduino OTA. Нагрівач і помпа вимкнені до перезапуску.",maintenanceConfirm:"Вимкніть пролив і пару. Увімкнути режим обслуговування для Arduino OTA? Для повернення до роботи потрібен перезапуск.",maintenanceActive:"Режим обслуговування активний. Можна завантажувати прошивку через Arduino IDE.",maintenanceFailed:"Не вдалося підтвердити режим обслуговування",rollback:"Відкотити прошивку",rollbackHint:"Попередній розділ може містити несумісну прошивку. Веб-файли та налаштування не відкочуються.",rollbackConfirm:"Вимкніть пролив і пару. Завантажити попередню прошивку? Веб-файли та налаштування залишаться поточними.",rollbackFailed:"Відкат не підтверджено",title:"Оновлення прошивки",running:"Активний розділ",next:"Розділ оновлення",space:"Доступний розмір",password:"Пароль OTA",file:"Файл прошивки (.bin)",md5:"MD5 файлу",hint:"Лише файл застосунку. Не використовуйте merged.bin або образ LittleFS. Оновлення вимикає нагрівач і помпу.",refresh:"Оновити стан",upload:"Оновити прошивку",confirm:"Перейти в режим обслуговування та оновити прошивку? Вимкніть пролив і пару.",sending:"Передавання",failed:"Помилка оновлення. Режим обслуговування може залишатися активним",reboot:"Запис підтверджено. Очікування перезапуску…",verified:"ESP32 завантажилася з нового розділу.",unknown:"Не вдалося підтвердити перезапуск. Перевірте Serial Monitor.",invalid:"Некоректний файл або розмір",states:{manual_monitoring:"Ручне обслуговування",normal:"Готово",rejected:"Відхилено",requested:"Очікування",web_maintenance:"Веб-обслуговування",maintenance:"Arduino OTA",asset_maintenance:"Обслуговування веб-файлів",rollback_maintenance:"Відкат прошивки",disabled:"Вимкнено",bench:"Стенд"}},
+    en:{manualTitle:"Maintenance mode",manualHint:"Heater and pump are disabled in manual mode; monitoring remains active.",manualOn:"Enter maintenance",manualOff:"Exit maintenance",manualActive:"Active",manualInactive:"Off",manualEnterConfirm:"Disable heater and pump?",manualExitConfirm:"Release brew and steam switches. Resume heater and pump control?",manualRejected:"Request refused. Check sensors and switches.",exitMaintenance:"Exit and restart",exitConfirm:"Release brew and steam switches. Restart ESP32 and resume normal operation? Heating may resume.",exitDone:"ESP32 restarted. Maintenance mode is off.",exitFailed:"Restart not confirmed",exitRejected:"Restart refused. Check brew and steam switches.",maintenance:"Enable Arduino OTA",maintenanceHint:"For Arduino OTA. Heater and pump remain disabled until restart.",maintenanceConfirm:"Release brew and steam switches. Enter maintenance for Arduino OTA? A restart is required to resume operation.",maintenanceActive:"Maintenance mode active. Firmware can be uploaded from Arduino IDE.",maintenanceFailed:"Maintenance mode not confirmed",rollback:"Rollback firmware",rollbackHint:"The other partition may contain incompatible firmware. Web assets and settings are not rolled back.",rollbackConfirm:"Release brew and steam switches. Boot the previous firmware? Web assets and settings remain unchanged.",rollbackFailed:"Rollback not confirmed",title:"Firmware update",running:"Active partition",next:"Update partition",space:"Available space",password:"OTA password",file:"Firmware file (.bin)",md5:"File MD5",hint:"Application binary only. Do not use merged.bin or a LittleFS image. Updating disables the heater and pump.",refresh:"Refresh status",upload:"Update firmware",confirm:"Enter maintenance and update firmware? Release brew and steam switches.",sending:"Uploading",failed:"Update failed. Maintenance may still be active",reboot:"Write confirmed. Waiting for restart…",verified:"ESP32 booted from the new partition.",unknown:"Restart not confirmed. Check Serial Monitor.",invalid:"Invalid file or size",states:{manual_monitoring:"Manual maintenance",normal:"Ready",rejected:"Rejected",requested:"Pending",web_maintenance:"Web maintenance",maintenance:"Arduino OTA",asset_maintenance:"Web asset maintenance",rollback_maintenance:"Firmware rollback",disabled:"Disabled",bench:"Bench"}}
   };
   if($("otaForm")){
     let otaData=null,otaBusy=false;
@@ -862,6 +862,15 @@
       $("otaState").textContent=otaData?(ow().states[otaData.state]||otaData.state):"—";
       $("otaUpload").disabled=otaBusy||!otaData||!otaData.ready||!["normal","rejected","web_maintenance"].includes(otaData.state);
       $("otaRefresh").disabled=otaBusy;
+      if($("manualForm")){
+        const active=otaData?.state==="manual_monitoring";
+        $("manualState").textContent=otaData?.manualApiVersion===1?(active?ow().manualActive:ow().manualInactive):"—";
+        $("manualState").classList.toggle("active",active);
+        $("manualToggle").textContent=active?ow().manualOff:ow().manualOn;
+        $("manualToggle").disabled=otaBusy||otaData?.manualApiVersion!==1||!["normal","rejected","manual_monitoring"].includes(otaData.state);
+        $("manualPassword").disabled=otaBusy;
+        $("manualIndicator").hidden=!active;
+      }
       if($("otaMaintenance"))$("otaMaintenance").disabled=otaBusy||!otaData||otaData.apiVersion!==3||!otaData.ready||!["normal","rejected"].includes(otaData.state);
       if($("otaExitMaintenance")){
         const manual=otaData?.state==="maintenance"&&otaData.maintenanceExitApiVersion===1;
@@ -884,6 +893,28 @@
       otaLabels();
     }
     $("otaRefresh").addEventListener("click",otaRefresh);
+    if($("manualForm"))$("manualForm").addEventListener("submit",async e=>{
+      e.preventDefault();
+      if(otaBusy||otaData?.manualApiVersion!==1)return;
+      const active=otaData.state==="manual_monitoring";
+      if(!confirm(active?ow().manualExitConfirm:ow().manualEnterConfirm))return;
+      const auth="Basic "+btoa(String.fromCharCode(...new TextEncoder().encode("ota:"+$("manualPassword").value)));
+      $("manualPassword").value="";
+      otaBusy=true;otaLabels();
+      try{
+        const r=await fetch("/api/system/ota/manual-"+(active?"exit":"enter"),{method:"POST",headers:{Authorization:auth},signal:AbortSignal.timeout(10000)});
+        if(r.status!==202)throw Error("HTTP "+r.status);
+        let ok=false;
+        for(let i=0;i<20;i++){
+          await sleep(250);
+          const d=await otaRead();
+          if(d.state===(active?"normal":"manual_monitoring") && !(active&&d.manualExitRejected)){ok=true;break;}
+          if(d.state==="rejected"||(active&&d.state==="manual_monitoring"&&d.manualExitRejected))break;
+        }
+        $("manualResult").textContent=ok?(active?ow().manualInactive:ow().manualActive):ow().manualRejected;
+      }catch(e){$("manualResult").textContent=ow().manualRejected+" ("+e.message+")";}
+      finally{otaBusy=false;await otaRefresh();}
+    });
     if($("otaMaintenance"))$("otaMaintenance").addEventListener("click",async()=>{
       if(otaBusy||!otaData||!["normal","rejected"].includes(otaData.state))return;
       if(!$("otaPassword").reportValidity()||!confirm(ow().maintenanceConfirm))return;
@@ -990,7 +1021,7 @@
     });
     document.querySelectorAll("[data-lang]").forEach(b=>b.addEventListener("click",otaLabels));
     window.addEventListener("hashchange",()=>{if(currentPage()==="system")otaRefresh();});
-    otaLabels();if(currentPage()==="system")otaRefresh();
+    otaLabels();otaRefresh();setInterval(()=>{if(!otaBusy&&$("manualForm"))otaRefresh();},5000);
   }
   // MD5 of a bounded file; integrity check only, not authentication.
   function assetMD5(bytes){
