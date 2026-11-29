@@ -819,6 +819,47 @@
   document.querySelectorAll("[data-lang]").forEach(b=>b.addEventListener("click",mqttLabels));
   setInterval(()=>{if(currentPage()==="system")mqttRefresh();},5000);
   mqttLabels();if(currentPage()==="system")mqttRefresh();
+  // Wi-Fi settings. Never store credentials in browser storage.
+  if($("wifiCard")){
+    const words={
+      uk:{network:"Поточна мережа",ip:"IP-адреса",signal:"Сигнал",ota:"Пароль OTA",ssid:"Назва мережі (SSID)",password:"Пароль мережі",passwordHint:"Для відкритої мережі залиште порожнім.",hint:"Зміна мережі може перервати з'єднання. Для відновлення підключіться до Gagguino-Setup-XXXX з паролем OTA та відкрийте http://192.168.4.1/wifi-setup.",scan:"Сканувати мережі",save:"Підключити та зберегти",online:"Підключено",offline:"Немає Wi-Fi",setup:"Налаштування",unavailable:"Модуль недоступний",scanning:"Сканування…",found:"Знайдено мереж: ",testing:"Запит прийнято. Очікування перевірки підключення…",saved:"Збережено. IP: ",failed:"Не вдалося підключитися або зберегти. Попередні налаштування збережено.",lost:"З'єднання перервано або результат не підтверджено. Перевірте нову мережу або портал 192.168.4.1/wifi-setup.",auth:"Неправильний пароль OTA",busy:"Інша операція триває",invalid:"Некоректні налаштування",error:"Помилка мережі або тайм-аут",confirm:"Змінити мережу Wi-Fi? Поточне з'єднання може бути втрачено."},
+      en:{network:"Current network",ip:"IP address",signal:"Signal",ota:"OTA password",ssid:"Network name (SSID)",password:"Network password",passwordHint:"Leave blank for an open network.",hint:"Changing networks may interrupt the connection. To recover, join Gagguino-Setup-XXXX using the OTA password and open http://192.168.4.1/wifi-setup.",scan:"Scan networks",save:"Connect and save",online:"Connected",offline:"No Wi-Fi",setup:"Setup",unavailable:"Module unavailable",scanning:"Scanning…",found:"Networks found: ",testing:"Request accepted. Testing connection…",saved:"Saved. IP: ",failed:"Connection or storage failed. Previous settings retained.",lost:"Connection interrupted or result unconfirmed. Check the new network or the 192.168.4.1/wifi-setup portal.",auth:"Incorrect OTA password",busy:"Another operation is active",invalid:"Invalid settings",error:"Network error or timeout",confirm:"Change Wi-Fi network? The current connection may be lost."}
+    };
+    const w=()=>words[language],pause=ms=>new Promise(r=>setTimeout(r,ms));
+    let data=null,active=false,loading=false,statusKey="",statusExtra="";
+    function message(key,extra=""){statusKey=key;statusExtra=extra;$("wifiResult").textContent=w()[key]+extra;}
+    function labels(){
+      document.querySelectorAll("[data-wifi]").forEach(n=>n.textContent=w()[n.dataset.wifi]);
+      const badge=$("wifiState");
+      badge.textContent=!data?w().unavailable:data.ap?w().setup:data.connected?w().online:w().offline;
+      badge.classList.toggle("ok",!!(data&&data.connected));badge.classList.toggle("warn",!data||!data.connected);
+      $("wifiCurrent").textContent=data&&data.ssid||"—";$("wifiIp").textContent=data&&data.ip||"—";
+      $("wifiSignal").textContent=data&&data.connected?data.rssi+" dBm":"—";
+      $("wifiScan").disabled=$("wifiSave").disabled=active||!data||data.busy;
+      if(statusKey)message(statusKey,statusExtra);
+    }
+    async function request(path,options={}){
+      const r=await fetch("/api/wifi/"+path,{cache:"no-store",signal:AbortSignal.timeout(5000),...options});
+      if(!r.ok)throw Error(r.status===401?"auth":r.status===409?"busy":r.status===400?"invalid":"error");
+      return r.json().catch(()=>null);
+    }
+    async function refresh(){if(active||loading)return;loading=true;try{data=await request("status");}catch(_){data=null;}finally{loading=false;labels();}}
+    function auth(){const field=$("wifiOta");if(!field.value){field.reportValidity();return null;}return {Authorization:"Basic "+btoa(String.fromCharCode(...new TextEncoder().encode("ota:"+field.value)))};}
+    function error(e){message(w()[e.message]?e.message:"error");}
+    $("wifiScan").onclick=async()=>{if(active)return;const headers=auth();if(!headers)return;active=true;labels();try{
+      await request("scan",{method:"POST",headers});message("scanning");
+      for(let i=0;i<25;i++){await pause(1000);const d=await request("scan",{headers});if(d.state===2){const list=$("wifiNetworks");list.replaceChildren();for(const n of d.networks){if(!n.ssid)continue;const option=document.createElement("option");option.value=n.ssid;option.label=n.rssi+" dBm";list.append(option);}message("found",String(d.networks.length));return;}if(d.state===3)throw Error("error");}throw Error("error");
+    }catch(e){error(e);}finally{active=false;await refresh();}};
+    $("wifiForm").onsubmit=async e=>{e.preventDefault();if(active)return;const headers=auth();if(!headers||!confirm(w().confirm))return;active=true;labels();let accepted=false;try{
+      await request("setup",{method:"POST",headers,body:new URLSearchParams({ssid:$("wifiSsid").value,password:$("wifiPassword").value})});accepted=true;$("wifiPassword").value="";message("testing");
+      for(let i=0;i<40;i++){await pause(1000);try{const d=await request("status");if(d.result===2){message("saved",d.ip);return;}if(d.result===3||d.result===4){message("failed");return;}}catch(_){}}
+      message("lost");
+    }catch(e){if(accepted||e.message==="error"||!w()[e.message])message("lost");else error(e);}finally{$("wifiOta").value="";$("wifiPassword").value="";active=false;await refresh();}};
+    window.addEventListener("hashchange",()=>{if(currentPage()==="system")refresh();});
+    document.querySelectorAll("[data-lang]").forEach(b=>b.addEventListener("click",labels));
+    setInterval(()=>{if(currentPage()==="system")refresh();},5000);
+    labels();if(currentPage()==="system")refresh();
+  }
   // Stream a single binary HTTP body, with browser-side progress.
   function otaHttpError(status,detail=""){
     if(status===401)return Error(language==="uk"?"Неправильний пароль OTA":"Incorrect OTA password");
