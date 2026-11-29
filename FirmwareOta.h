@@ -23,9 +23,11 @@ inline bool firmwareOtaPartitionsReady() {
 #error "Maintenance OTA cannot be combined with other bench modes"
 #endif
 #ifdef GAGGUINO_OTA_MAINTENANCE
-enum class OtaMode : uint8_t { NORMAL, REQUESTED, MAINTENANCE, WEB_REQUESTED, WEB_MAINTENANCE, ASSET_REQUESTED, ASSET_MAINTENANCE, ROLLBACK_REQUESTED, ROLLBACK_MAINTENANCE };
+enum class OtaMode : uint8_t { NORMAL, REQUESTED, MAINTENANCE, WEB_REQUESTED, WEB_MAINTENANCE, ASSET_REQUESTED, ASSET_MAINTENANCE, ROLLBACK_REQUESTED, ROLLBACK_MAINTENANCE, MANUAL_REQUESTED, MANUAL_MONITORING, MANUAL_EXIT_REQUESTED };
 static std::atomic<OtaMode> otaMode{OtaMode::NORMAL};
 static std::atomic<bool> otaRequestRejected{false};
+static std::atomic<bool> manualExitRejected{false};
+static std::atomic<bool> manualMonitoring{false};
 static std::atomic<int> rollbackError{0};
 // 0 idle, 1 exit queued, 2 exit rejected, 3 Arduino OTA transfer active.
 static std::atomic<uint8_t> maintenanceExitState{0};
