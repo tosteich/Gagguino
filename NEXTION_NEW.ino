@@ -141,7 +141,7 @@ ShotArchive shotArchive;
 // Diagnostic ring, loop-owned writer; reader copies one bounded record at a time.
 // No flash writes, serial output, or blocking network operations in control.
 struct BrewDiagEvent { uint32_t seq, ms, value, shot; };
-static constexpr unsigned BREW_DIAG_CAPACITY=128;
+static constexpr unsigned BREW_DIAG_CAPACITY=256;
 static BrewDiagEvent brewDiag[BREW_DIAG_CAPACITY]{};
 static uint32_t brewDiagNext=0;
 static portMUX_TYPE brewDiagMux=portMUX_INITIALIZER_UNLOCKED;
@@ -156,9 +156,9 @@ String brewDiagCsv() {
   uint32_t end;
   portENTER_CRITICAL(&brewDiagMux); end=brewDiagNext; portEXIT_CRITICAL(&brewDiagMux);
   String out="seq,uptime_ms,event,value,shot_ms\n";
-  if(!out.reserve(8192)) return "";
+  if(!out.reserve(16384)) return "";
   const uint32_t start=end>BREW_DIAG_CAPACITY?end-BREW_DIAG_CAPACITY:0;
-  const char* names[]={"unknown","loop_gap_ms","gpio32_high","flow_active","lmt_fresh","overtemp_inhibit","pid_reset_lmt","startup_released","pid_reset_overtemp"};
+  const char* names[]={"unknown","loop_gap_ms","gpio32_high","flow_active","lmt_fresh","overtemp_inhibit","pid_reset_lmt","startup_released","pid_reset_overtemp","gpio32_edges","gpio32_max_high_ms","gpio32_last_low_age_ms"};
   for(uint32_t i=start;i<end;++i){
     BrewDiagEvent e;
     portENTER_CRITICAL(&brewDiagMux); e=brewDiag[i % BREW_DIAG_CAPACITY]; portEXIT_CRITICAL(&brewDiagMux);
