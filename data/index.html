@@ -161,7 +161,7 @@
                 <p class="hint" data-ota="hint">Лише файл застосунку. Не використовуйте merged.bin або образ LittleFS. Оновлення вимикає нагрівач і помпу.</p>
                 <progress id="otaProgress" value="0" max="100" class="update-progress"></progress>
                 <div class="mqtt-actions update-actions"><button type="button" class="btn secondary" id="otaRefresh" data-ota="refresh">Оновити стан</button><button type="submit" class="btn primary" id="otaUpload" disabled data-ota="upload">Оновити прошивку</button></div>
-                <div class="update-rollback"><button type="button" class="btn secondary" id="otaMaintenance" disabled data-ota="maintenance">Увімкнути режим обслуговування</button><p class="hint" data-ota="maintenanceHint">Для Arduino OTA. Нагрівач і помпа вимкнені до перезапуску.</p></div>
+                <div class="update-rollback"><button type="button" class="btn secondary" id="otaMaintenance" disabled data-ota="maintenance">Увімкнути режим обслуговування</button><button type="button" class="btn secondary" id="otaExitMaintenance" hidden disabled data-ota="exitMaintenance">Вийти та перезапустити</button><p class="hint" data-ota="maintenanceHint">Для Arduino OTA. Нагрівач і помпа вимкнені до перезапуску.</p></div>
                 <div class="update-rollback"><button type="button" class="btn danger" id="otaRollback" disabled data-ota="rollback">Відкотити прошивку</button>
                 <p class="hint" data-ota="rollbackHint">Попередній розділ може містити несумісну прошивку. Веб-файли та налаштування не відкочуються.</p></div>
                 <p id="otaResult" class="muted" role="status" aria-live="polite"></p>
