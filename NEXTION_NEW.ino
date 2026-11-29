@@ -204,8 +204,10 @@ void loop() {
 #endif
 #ifdef GAGGUINO_OTA_MAINTENANCE
   if (otaMode.load()==OtaMode::MANUAL_REQUESTED) {
-    if (stopWatch.getIsFlow() || isSteaming || digitalRead(BUTTON_PIN)==LOW ||
-        digitalRead(STEAM_BUTTON_PIN)==LOW) {
+    const uint8_t reason = ((stopWatch.getIsFlow() || digitalRead(BUTTON_PIN)==LOW)?1:0) |
+                           ((isSteaming || digitalRead(STEAM_BUTTON_PIN)==LOW)?2:0);
+    manualRejectReason.store(reason);
+    if (reason) {
       otaRequestRejected.store(true);
       otaMode.store(OtaMode::NORMAL);
     } else {
@@ -221,12 +223,20 @@ void loop() {
     }
   }
   if (otaMode.load()==OtaMode::MANUAL_EXIT_REQUESTED) {
-    if (digitalRead(BUTTON_PIN)==LOW || digitalRead(STEAM_BUTTON_PIN)==LOW ||
-        publishedBoilerOvertempTrip.load() || !temperatureGuard.fresh(millis()) ||
-        !(currentTemperature>0 && currentTemperature<145) || !manometer.isValid()) {
+    const uint8_t reason = (digitalRead(BUTTON_PIN)==LOW?1:0) |
+                           (digitalRead(STEAM_BUTTON_PIN)==LOW?2:0) |
+                           (publishedBoilerOvertempTrip.load()?4:0);
+    manualRejectReason.store(reason);
+    if (reason) {
       manualExitRejected.store(true);
       otaMode.store(OtaMode::MANUAL_MONITORING);
+      Serial.printf("Manual maintenance: exit refused, reason mask=%u\n",(unsigned)reason);
     } else {
+      manualExitRejected.store(false);
+      // Keep heat physically off until a fresh normal control sample calculates power.
+      // Normal sensor guards retain responsibility for invalid readings.
+      updatePumpGateEnabled(false);
+      pumpPower=0; heatPower=0; boiler.setHeatPower(0);
       pumpPid.resetState(); boilerPid.resetState();
       if(shadowBoilerInitialized) shadowBoilerPid.resetState();
       pumpPressureWasValid=false; boilerPidSensorWasFresh=false;
