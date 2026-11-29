@@ -33,6 +33,8 @@ static std::atomic<bool> manualMonitoring{false};
 static std::atomic<int> rollbackError{0};
 // 0 idle, 1 exit queued, 2 exit rejected, 3 Arduino OTA transfer active.
 static std::atomic<uint8_t> maintenanceExitState{0};
+// Web recovery restart is independent of the Arduino OTA exit state.
+static std::atomic<uint8_t> webRecoveryExit{0}; // 0 idle, 1 queued, 2 refused
 static std::atomic<bool> webOtaReboot{false};
 static std::atomic<uint32_t> webOtaRebootAt{0};
 static std::atomic_flag webOtaLock = ATOMIC_FLAG_INIT;
@@ -44,6 +46,16 @@ static const void* webOtaOwner=nullptr;
 static size_t webOtaSize = 0, webOtaWritten = 0;
 static std::atomic<uint32_t> webOtaLast{0};
 static std::atomic<bool> webOtaActive{false};
+static std::atomic<unsigned> webOtaReceived{0}, webOtaExpected{0};
+static std::atomic<unsigned> webOtaError{0}, webOtaUpdateError{0};
+// 0 none, 1 timeout, 2 write, 3 incomplete, 4 validation, 5 aborted,
+// 6 begin failed, 7 offset/length mismatch, 8 filesystem busy, 9 file I/O.
+inline void recordWebOtaError(unsigned code) {
+  webOtaUpdateError.store(Update.getError());
+  webOtaError.store(code);
+  Serial.printf("Web OTA: error=%u update=%u received=%u expected=%u\n",
+    code,webOtaUpdateError.load(),webOtaReceived.load(),webOtaExpected.load());
+}
 inline void webOtaAbort() {
   Update.abort();
   webOtaOwner=nullptr;
@@ -78,6 +90,7 @@ inline void webOtaPoll() {
   if (guard.locked && webOtaSize && !webOtaReboot.load() &&
       (uint32_t)(millis()-webOtaLast.load())>30000) {
     Serial.println("Web OTA: transfer timeout");
+    recordWebOtaError(1);
     webOtaAbort();
   }
 }
