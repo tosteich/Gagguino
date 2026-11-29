@@ -202,7 +202,8 @@ void loop() {
   return;
 #endif
 #ifdef GAGGUINO_OTA_MAINTENANCE
-  if (otaMode.load() == OtaMode::REQUESTED) {
+  if (otaMode.load() == OtaMode::REQUESTED || otaMode.load() == OtaMode::WEB_REQUESTED) {
+    const bool webRequested = otaMode.load() == OtaMode::WEB_REQUESTED;
     if (!otaPartitionsReady || stopWatch.getIsFlow() || isSteaming ||
         digitalRead(BUTTON_PIN) == LOW || digitalRead(STEAM_BUTTON_PIN) == LOW ||
         publishedBoilerOvertempTrip.load()) {
@@ -217,18 +218,19 @@ void loop() {
       pumpPid.resetState();
       if (shadowBoilerInitialized) shadowBoilerPid.resetState();
       pendingWebReboot.store(false);
-      otaMode.store(OtaMode::MAINTENANCE);
+      otaMode.store(webRequested ? OtaMode::WEB_MAINTENANCE : OtaMode::MAINTENANCE);
       Serial.println("OTA: maintenance active; outputs inhibited");
     }
   }
-  if (otaMode.load() == OtaMode::MAINTENANCE) {
+  if (otaMode.load() == OtaMode::MAINTENANCE || otaMode.load() == OtaMode::WEB_MAINTENANCE) {
     // Never resume control in this boot, including after transfer failure.
     updatePumpGateEnabled(false);
     pumpPower = 0;
     heatPower = 0;
     boiler.setHeatPower(0);
     pendingWebReboot.store(false);
-    firmwareOtaPoll(otaPartitionsReady);
+    if (otaMode.load() == OtaMode::WEB_MAINTENANCE) webOtaPoll();
+    else firmwareOtaPoll(otaPartitionsReady);
     delay(2);
     return;
   }
